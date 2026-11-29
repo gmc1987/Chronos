@@ -631,7 +631,7 @@ public class ScheduleOccurrenceService {
 		}
 		Classroom classroom = classrooms.findById(classroomId)
 				.orElseThrow(() -> new IllegalArgumentException("目标教室不存在"));
-		if (!Boolean.TRUE.equals(classroom.getEnabled())) {
+		if (!classroom.allowsScheduling()) {
 			throw new IllegalStateException("目标教室已停用");
 		}
 		if (classroom.getCapacity() < sourceOffering.getStudentCount()) {

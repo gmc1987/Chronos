@@ -115,6 +115,9 @@ public class KnowledgeIndexCoordinator {
 		if (!List.of("DEAD", "RETRY").contains(task.getStatus())) {
 			throw new IllegalStateException("只有失败或待重试任务可以重新执行");
 		}
+		if ("UPSERT".equals(task.getOperation()) && !chunks.existsById(task.getChunkId())) {
+			throw new IllegalStateException("原文档分段已被替换，请查看当前索引任务");
+		}
 		task.setStatus("PENDING");
 		task.setAttemptCount(0);
 		task.setLastError(null);
@@ -134,15 +137,17 @@ public class KnowledgeIndexCoordinator {
 				List.of("PENDING", "PROCESSING", "RETRY"));
 		long deadCount = tasks.countByKnowledgeBaseIdAndStatusIn(knowledgeBaseId, List.of("DEAD"));
 		boolean vector = "VECTOR".equalsIgnoreCase(base.getRetrievalMode());
+		boolean consistent = !vector || (chunkCount == indexedCount && pendingCount == 0 && deadCount == 0);
+		boolean completeVectorIndex = vector && consistent && chunkCount > 0;
 		return new IndexConsistency(
 				knowledgeBaseId,
-				base.getIndexStatus(),
+				completeVectorIndex ? "READY" : base.getIndexStatus(),
 				chunkCount,
 				indexedCount,
 				pendingCount,
 				deadCount,
-				!vector || (chunkCount == indexedCount && pendingCount == 0 && deadCount == 0),
-				base.getIndexError());
+				consistent,
+				completeVectorIndex ? null : base.getIndexError());
 	}
 
 	public record IndexConsistency(

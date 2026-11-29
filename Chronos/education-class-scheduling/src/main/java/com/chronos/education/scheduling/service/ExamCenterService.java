@@ -805,8 +805,8 @@ public class ExamCenterService {
 		if (!belongsToExamSchool(plan.getOrganizationId(), classroom.getCampusId())) {
 			throw new org.springframework.security.access.AccessDeniedException("考场不属于考试计划所在学校");
 		}
-		if (!Boolean.TRUE.equals(classroom.getEnabled())) {
-			throw new IllegalStateException("教室已停用");
+		if (!classroom.allowsExams()) {
+			throw new IllegalStateException("该场地未启用或未开放考试");
 		}
 		if (rooms.existsBySessionIdAndClassroomId(sessionId, command.classroomId())) {
 			throw new IllegalStateException("该场次已使用此考场");
@@ -1347,9 +1347,11 @@ public class ExamCenterService {
 				if (!targetRoom.getSessionId().equals(target.getId())) {
 					throw new IllegalArgumentException("考场不属于目标场次");
 				}
-				if (command.newClassroomId() == null
-						|| !classrooms.existsById(command.newClassroomId())) {
-					throw new IllegalArgumentException("新教室不存在");
+				Classroom replacement = command.newClassroomId() == null ? null
+						: classrooms.findById(command.newClassroomId()).orElse(null);
+				if (replacement == null || !replacement.allowsExams()
+						|| !belongsToExamSchool(plan.getOrganizationId(), replacement.getCampusId())) {
+					throw new IllegalArgumentException("新考场无效、未开放考试或不属于本校");
 				}
 				value.setRoomId(targetRoom.getId());
 				value.setOldClassroomId(targetRoom.getClassroomId());
@@ -1459,7 +1461,7 @@ public class ExamCenterService {
 			}
 			Classroom replacement = classrooms.findById(change.getNewClassroomId())
 					.orElseThrow(() -> new IllegalArgumentException("新教室不存在"));
-			if (!Boolean.TRUE.equals(replacement.getEnabled())
+			if (!replacement.allowsExams()
 					|| !belongsToExamSchool(plan.getOrganizationId(), replacement.getCampusId())
 					|| replacement.getCapacity() < candidates
 							.findByRoomIdOrderBySeatNoAsc(targetRoom.getId()).size()
@@ -1656,6 +1658,9 @@ public class ExamCenterService {
 
 	private List<String> roomConflicts(ExamRoom room, ExamSession session) {
 		List<String> conflicts = new ArrayList<>();
+		if (classrooms.findById(room.getClassroomId()).filter(Classroom::allowsExams).isEmpty()) {
+			conflicts.add("考场已停用或未开放考试");
+		}
 		for (ExamSession other : overlapping(session)) {
 			if (!other.getId().equals(session.getId())
 					&& !"CANCELLED".equals(other.getStatus())

@@ -162,7 +162,15 @@ public class ClassSchedulingService {
 		value.setCampusId(command.getCampusId());
 		if (value.getFloorId() == null) value.setBuildingName(command.getBuildingName());
 		value.setCapacity(positive(command.getCapacity(), "教室容量"));
-		value.setRoomType(command.getRoomType() == null ? "STANDARD" : command.getRoomType());
+		String oldType = value.getRoomType();
+		String type = command.getRoomType() == null ? "STANDARD" : command.getRoomType().strip();
+		value.setRoomType(type);
+		boolean teachingDefault = Classroom.defaultsToTeaching(type);
+		boolean sameType = id != null && type.equals(oldType);
+		value.setSchedulingEnabled(command.getSchedulingEnabled() != null ? command.getSchedulingEnabled()
+				: sameType ? value.getSchedulingEnabled() : teachingDefault);
+		value.setExamEnabled(command.getExamEnabled() != null ? command.getExamEnabled()
+				: sameType ? value.getExamEnabled() : teachingDefault);
 		value.setEquipmentCodes(command.getEquipmentCodes());
 		value.setEnabled(command.getEnabled() == null || command.getEnabled());
 		return classrooms.save(value);
@@ -171,7 +179,7 @@ public class ClassSchedulingService {
 	@Transactional
 	public void deleteClassroom(String id) {
 		if (entries.countByClassroomId(id) > 0 || classrooms.hasOtherBusinessReferences(id)) {
-			throw new IllegalStateException("教室已被业务记录引用，请停用教室");
+			throw new IllegalStateException("场地已被业务记录引用，请停用场地");
 		}
 		classrooms.deleteById(id);
 	}
@@ -258,8 +266,8 @@ public class ClassSchedulingService {
 		if (campusMismatch(offering, classroom)) {
 			throw new IllegalArgumentException("教学任务和教室必须属于同一校区");
 		}
-		if (!Boolean.TRUE.equals(classroom.getEnabled())) {
-			throw new IllegalStateException("教室已停用");
+		if (!classroom.allowsScheduling()) {
+			throw new IllegalStateException("该场地未启用或未开放排课");
 		}
 		if (classroom.getCapacity() < offering.getStudentCount()) {
 			throw new IllegalStateException("教室容量小于教学班人数");

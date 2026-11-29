@@ -1,0 +1,56 @@
+<view class="page">
+  <text wx:if="{{error}}" class="error">{{error}}</text>
+  <block wx:if="{{!group}}">
+    <input class="field" placeholder="搜索盘点任务、部门或场地" confirm-type="search" bindconfirm="find"/>
+    <picker range="{{filters}}" value="{{filter}}" bindchange="filter"><view class="field">{{filters[filter]}}</view></picker>
+    <view wx:if="{{loading}}" class="card">加载中…</view>
+    <view wx:if="{{!loading && !groups.length}}" class="card">暂无可领取或已领取的盘点任务</view>
+    <view wx:for="{{groups}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="open">
+      <text class="title">{{item.title}}</text>
+      <text>{{item.department_name || '未分配部门'}} · {{item.location}}</text>
+      <text>{{item.statusLabel}} · {{item.counted}} / {{item.item_count}}</text>
+    </view>
+    <view class="pager" wx:if="{{total > 1}}">
+      <button size="mini" data-delta="-1" disabled="{{page === 0}}" bindtap="move">上一页</button>
+      <text>{{page + 1}} / {{total}}</text>
+      <button size="mini" data-delta="1" disabled="{{page + 1 >= total}}" bindtap="move">下一页</button>
+    </view>
+  </block>
+  <block wx:else>
+    <button size="mini" bindtap="back">返回任务</button>
+    <view class="card">
+      <text class="title">{{group.title}}</text>
+      <text>{{group.statusLabel}} · 第 {{group.attempt}} 轮 · {{group.counted}} / {{group.item_count}}</text>
+      <text wx:if="{{group.last_opinion}}">上轮复核意见：{{group.last_opinion}}</text>
+    </view>
+    <button wx:if="{{group.status === 'OPEN'}}" type="primary" disabled="{{busy}}" bindtap="claim">领取任务</button>
+    <view wx:if="{{editable && !scanning}}" class="actions">
+      <button type="primary" bindtap="startCamera">连续扫码</button>
+      <button disabled="{{busy || group.counted !== group.item_count}}" bindtap="submit">提交复核</button>
+    </view>
+    <block wx:if="{{scanning}}">
+      <camera mode="scanCode" device-position="back" bindscancode="scanned" binderror="cameraError" class="camera"/>
+      <button size="mini" bindtap="closeCamera">结束扫码</button>
+      <view wx:if="{{scanned}}" class="card">
+        <text>{{scanned.asset_code}} · {{scanned.asset_name}}</text>
+        <picker range="{{results}}" value="{{result}}" bindchange="selectResult"><view class="field">{{results[result]}}</view></picker>
+        <input class="field" maxlength="500" value="{{remark}}" placeholder="填写备注" bindinput="writeRemark"/>
+        <button type="primary" disabled="{{busy}}" bindtap="saveScan">保存并继续扫码</button>
+      </view>
+    </block>
+    <block wx:else>
+      <input class="field" placeholder="搜索资产编号或名称" confirm-type="search" bindconfirm="findItems"/>
+      <view class="card">只看未盘点 <switch checked="{{itemPending}}" bindchange="switchPending"/></view>
+      <view wx:for="{{items}}" wx:key="asset_id" class="card">
+        <text>{{item.asset_code}} · {{item.asset_name}}</text>
+        <text>{{item.resultLabel}} {{item.remark || ''}}</text>
+        <button wx:if="{{editable && !item.result}}" size="mini" data-id="{{item.asset_id}}" bindtap="missing">登记未找到</button>
+      </view>
+      <view class="pager" wx:if="{{itemTotal > 1}}">
+        <button size="mini" data-delta="-1" disabled="{{itemPage === 0}}" bindtap="moveItems">上一页</button>
+        <text>{{itemPage + 1}} / {{itemTotal}}</text>
+        <button size="mini" data-delta="1" disabled="{{itemPage + 1 >= itemTotal}}" bindtap="moveItems">下一页</button>
+      </view>
+    </block>
+  </block>
+</view>

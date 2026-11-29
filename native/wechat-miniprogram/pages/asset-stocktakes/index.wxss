@@ -1,0 +1,7 @@
+.page { padding: 28rpx; background: #f5f7f7; min-height: 100vh; }
+.card, .field { margin: 16rpx 0; padding: 22rpx; background: #fff; border-radius: 20rpx; }
+.card text { display: block; margin-bottom: 8rpx; }
+.title { font-weight: 600; }
+.error { display: block; color: #a12e21; padding: 14rpx 0; }
+.pager, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 16rpx 0; }
+.camera { display: block; width: 100%; height: 460rpx; margin-top: 16rpx; }

@@ -17,9 +17,21 @@ import jakarta.persistence.LockModeType;
 public interface KnowledgeIndexTaskRepository extends JpaRepository<KnowledgeIndexTask, String> {
 	Page<KnowledgeIndexTask> findByKnowledgeBaseIdOrderByCreateTimeDesc(String knowledgeBaseId, Pageable pageable);
 
-	long countByKnowledgeBaseIdAndStatusIn(String knowledgeBaseId, List<String> statuses);
+	// Rebuilt documents receive new chunk IDs. Keep the previous UPSERTs in history,
+	// but exclude work for removed chunks from the live index state.
+	@Query("""
+			select count(task) from KnowledgeIndexTask task
+			where task.knowledgeBaseId = :knowledgeBaseId and task.status in :statuses
+			  and (task.operation = 'DELETE' or exists (select 1 from KnowledgeChunk chunk where chunk.id = task.chunkId))
+			""")
+	long countByKnowledgeBaseIdAndStatusIn(@Param("knowledgeBaseId") String knowledgeBaseId, @Param("statuses") List<String> statuses);
 
-	long countByDocumentIdAndStatusIn(String documentId, List<String> statuses);
+	@Query("""
+			select count(task) from KnowledgeIndexTask task
+			where task.documentId = :documentId and task.status in :statuses
+			  and (task.operation = 'DELETE' or exists (select 1 from KnowledgeChunk chunk where chunk.id = task.chunkId))
+			""")
+	long countByDocumentIdAndStatusIn(@Param("documentId") String documentId, @Param("statuses") List<String> statuses);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select task from KnowledgeIndexTask task where task.id = :id")
@@ -29,6 +41,7 @@ public interface KnowledgeIndexTaskRepository extends JpaRepository<KnowledgeInd
 			select task.id from KnowledgeIndexTask task
 			where task.status in ('PENDING', 'RETRY')
 			  and (task.nextAttemptAt is null or task.nextAttemptAt <= :now)
+			  and (task.operation = 'DELETE' or exists (select 1 from KnowledgeChunk chunk where chunk.id = task.chunkId))
 			order by task.createTime
 			""")
 	List<String> findDueIds(@Param("now") LocalDateTime now, Pageable pageable);

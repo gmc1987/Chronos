@@ -31,6 +31,7 @@ class DataScopeServiceOrganizationStatusTest {
 		DataScopeServiceImpl service = new DataScopeServiceImpl(users, assignments, units, organizations, scopes);
 
 		Role role = new Role();
+		role.setStatus(1);
 		role.setId("school-manager-role");
 		AdminUser user = new AdminUser();
 		user.setRoles(Set.of(role));
@@ -51,6 +52,9 @@ class DataScopeServiceOrganizationStatusTest {
 		when(organizations.findById("campus")).thenReturn(Optional.of(campus));
 
 		assertThat(service.resolve("manager").organizationIds()).containsExactly("campus");
+		role.setStatus(0);
+		assertThat(service.resolve("manager").organizationIds()).isEmpty();
+		role.setStatus(1);
 		school.setStatus(0);
 		assertThat(service.resolve("manager").organizationIds()).isEmpty();
 		school.setStatus(1);
@@ -69,6 +73,7 @@ class DataScopeServiceOrganizationStatusTest {
 		DataScopeServiceImpl service = new DataScopeServiceImpl(users, assignments, units, organizations, scopes);
 
 		Role role = new Role();
+		role.setStatus(1);
 		role.setId("department-role");
 		AdminUser user = new AdminUser();
 		user.setRoles(Set.of(role));

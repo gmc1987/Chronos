@@ -96,9 +96,9 @@ async function download(path, retried = false) {
   }
 }
 
-async function upload(path, filePath, retried = false) {
+async function upload(path, filePath, retried = false, formData = {}) {
   const run = accessToken => new Promise((resolve, reject) => wx.uploadFile({
-    url: `${config.baseURL()}${path}`, filePath, name: 'file',
+    url: `${config.baseURL()}${path}`, filePath, name: 'file', formData,
     header: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
     success: resolve, fail: reject
   }))

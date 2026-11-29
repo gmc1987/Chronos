@@ -130,6 +130,7 @@ public class KnowledgeService {
 		if (id == null && knowledgeBases.existsByBaseCode(command.getBaseCode().trim())) {
 			throw new IllegalArgumentException("知识库编码已存在");
 		}
+		boolean wasVector = "VECTOR".equals(value.getRetrievalMode());
 		value.setBaseCode(command.getBaseCode().trim());
 		value.setBaseName(command.getBaseName().trim());
 		value.setDescription(trimToNull(command.getDescription()));
@@ -142,9 +143,22 @@ public class KnowledgeService {
 		if (!"KEYWORD".equals(value.getRetrievalMode()) && !"VECTOR".equals(value.getRetrievalMode())) {
 			throw new IllegalArgumentException("检索模式只能是 KEYWORD 或 VECTOR");
 		}
-		value.setEmbeddingModelId(trimToNull(command.getEmbeddingModelId()));
+		String embeddingModelId = trimToNull(command.getEmbeddingModelId());
+		if ("VECTOR".equals(value.getRetrievalMode())) {
+			// Validate the configured model without sending any text to the provider.
+			embeddingService.requireEnabledModel(embeddingModelId);
+		}
+		value.setEmbeddingModelId(embeddingModelId);
 		value.setAllowKeywordFallback(command.getAllowKeywordFallback() == null || command.getAllowKeywordFallback());
-		return knowledgeBases.save(value);
+		KnowledgeBase saved = knowledgeBases.save(value);
+		if (id != null && !wasVector && "VECTOR".equals(saved.getRetrievalMode())) {
+			for (KnowledgeDocument document : documents.findByKnowledgeBaseIdOrderByCreateTimeDesc(id)) {
+				for (KnowledgeChunk chunk : chunks.findByDocumentIdOrderByChunkIndexAsc(document.getId())) {
+					indexCoordinator.enqueueUpsert(id, document.getId(), chunk);
+				}
+			}
+		}
+		return saved;
 	}
 
 	@Transactional

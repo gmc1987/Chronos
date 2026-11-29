@@ -1,0 +1,9 @@
+.asset-page { padding: 24px; }
+.asset-page h2 { margin: 0 0 18px; }
+.asset-filters .el-select { width: 145px; }
+.asset-filters .organization-select { width: 220px; }
+.asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.asset-actions .el-button + .el-button, .asset-row-actions .el-button + .el-button { margin-left: 0; }
+.asset-registry-actions { justify-content: flex-end; }
+.asset-row-actions { display: flex; gap: 8px; white-space: nowrap; }
+.asset-pagination { display: flex; justify-content: flex-end; margin-top: 10px; }

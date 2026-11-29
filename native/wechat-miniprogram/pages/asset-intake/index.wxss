@@ -1,0 +1,7 @@
+.intake { padding: 24rpx; }
+.card { background: #fff; padding: 24rpx; border-radius: 24rpx; }
+.field { padding: 20rpx 0; border-bottom: 1rpx solid #e5ecea; }
+textarea { width: 100%; height: 160rpx; box-sizing: border-box; }
+image { width: 100%; height: 240rpx; }
+.paging { display: flex; justify-content: space-between; align-items: center; }
+button { margin-top: 16rpx; }

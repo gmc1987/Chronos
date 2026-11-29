@@ -8,6 +8,7 @@ import java.io.File;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import org.json.JSONObject;
 
 public final class HttpClient {
@@ -60,7 +61,12 @@ public final class HttpClient {
 
     public JSONObject upload(String path, String fileName, String mimeType, byte[] data)
             throws Exception {
-        return upload(path, fileName, mimeType, data, true);
+        return uploadMultipart(path, fileName, mimeType, data, java.util.Collections.emptyMap());
+    }
+
+    public JSONObject uploadMultipart(String path, String fileName, String mimeType, byte[] data,
+            Map<String, String> fields) throws Exception {
+        return upload(path, fileName, mimeType, data, fields, true);
     }
 
     public byte[] download(String path) throws Exception {
@@ -68,13 +74,18 @@ public final class HttpClient {
     }
 
     private JSONObject upload(String path, String fileName, String mimeType, byte[] data,
-            boolean retry) throws Exception {
+            Map<String, String> fields, boolean retry) throws Exception {
         String boundary = "Chronos-" + java.util.UUID.randomUUID();
         HttpURLConnection connection = open(path, "POST", true);
         try {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
             try (OutputStream output = connection.getOutputStream()) {
+                for (Map.Entry<String, String> field : fields.entrySet()) {
+                    String part = "--" + boundary + "\r\nContent-Disposition: form-data; name=\""
+                            + field.getKey() + "\"\r\n\r\n" + field.getValue() + "\r\n";
+                    output.write(part.getBytes(StandardCharsets.UTF_8));
+                }
                 output.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
                 output.write(("Content-Disposition: form-data; name=\"file\"; filename=\""
                         + safeFileName(fileName) + "\"\r\n").getBytes(StandardCharsets.UTF_8));
@@ -87,7 +98,7 @@ public final class HttpClient {
             String content = read(status < 400 ? connection.getInputStream() : connection.getErrorStream());
             if (status == 401 && retry && session.refreshToken() != null) {
                 refresh();
-                return upload(path, fileName, mimeType, data, false);
+                return upload(path, fileName, mimeType, data, fields, false);
             }
             return validatedEnvelope(content, status);
         } finally {

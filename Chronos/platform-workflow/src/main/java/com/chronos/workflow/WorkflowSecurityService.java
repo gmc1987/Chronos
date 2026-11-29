@@ -38,6 +38,7 @@ public class WorkflowSecurityService {
 	private final FormService formService;
 	private final ObjectMapper json = new ObjectMapper();
 	private WorkflowProductAccess productAccess = code -> true;
+	private List<WorkflowTaskAccessGuard> taskGuards = List.of();
 
 	public WorkflowSecurityService(IWorkflowDefinitionRepository definitions, IWorkflowDefinitionAclRepository acls,
 			IWorkflowInstanceRepository instances, IWorkflowInstanceParticipantRepository participants,
@@ -63,6 +64,11 @@ public class WorkflowSecurityService {
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
 	void setProductAccess(WorkflowProductAccess productAccess) {
 		this.productAccess = productAccess;
+	}
+
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	void setTaskGuards(List<WorkflowTaskAccessGuard> guards) {
+		this.taskGuards = guards;
 	}
 
 	public boolean productAllows(String definitionId) {
@@ -107,7 +113,9 @@ public class WorkflowSecurityService {
 		WorkflowInstance i = instances.findById(instanceId).orElse(null);
 		if (i == null || !definitions.findById(i.getDefinitionId())
 				.map(d -> productAccess.allows(d.getFlowCode())
-						&& productAccess.canViewInstance(d.getFlowCode(), i.getInitiator(), actor)).orElse(false))
+						&& productAccess.canViewInstance(d.getFlowCode(), i.getInitiator(), actor)
+						&& taskGuards.stream().filter(guard -> guard.supports(d.getFlowCode()))
+								.allMatch(guard -> guard.canView(i.getBusinessKey(), actor))).orElse(false))
 			return false;
 		if (isSuperAdmin(actor) || actor.equals(i.getInitiator())
 				|| participants.existsByInstanceIdAndUsernameAndActiveTrue(instanceId, actor))

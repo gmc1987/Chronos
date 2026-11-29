@@ -33,7 +33,9 @@ Page({
         detail: item.description || '学校授权应用',
         icon: (item.name || '应').slice(0, 1)
       }))
-      this.setData({ loading: false, applications: dynamic })
+      const modules = bootstrap?.delivery?.modules
+      const assetOnly = modules?.length === 1 && modules[0] === 'ASSET_MANAGEMENT'
+      this.setData({ loading: false, applications: dynamic, modules: assetOnly ? [] : nativeModules })
     } catch { this.setData({ loading: false }) }
   },
   async open(event) {
@@ -41,6 +43,12 @@ Page({
     if (item.kind === 'tab') return wx.switchTab({ url: item.target })
     if (item.kind === 'repair') return wx.navigateTo({ url: item.target })
     if (item.kind === 'records') return wx.navigateTo({ url: `/pages/records/index?title=${encodeURIComponent(item.title)}&path=${encodeURIComponent(item.path)}&form=${item.form || ''}` })
+    if (item.nativeFeatureCode === 'FACILITY_ASSET_INTAKE' || item.code === 'FACILITY_ASSET_INTAKE') {
+      return wx.navigateTo({ url: '/pages/asset-intake/index' })
+    }
+    if (item.nativeFeatureCode === 'FACILITY_STOCKTAKE' || item.code === 'FACILITY_STOCKTAKE') {
+      return wx.navigateTo({ url: '/pages/asset-stocktakes/index' })
+    }
     if (item.nativeFeatureCode === 'TEACHER_PERSONNEL' || item.code === 'EDU_TEACHER_PERSONNEL') {
       return wx.navigateTo({ url: '/pages/teacher-personnel/index' })
     }

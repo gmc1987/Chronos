@@ -52,6 +52,7 @@ class DeliveryScheduledTasks {
 				}
 				String module = switch (name) {
 					case "OfficialHolidayImportService" -> "TERM_CALENDAR";
+					case "FacilityAssetStocktakeWorkflow" -> "ASSET_MANAGEMENT";
 					case "FacilityDispatchScheduler" -> "FACILITY_REPAIR";
 					case "MeetingLifecycleScheduler" -> "CAMPUS_MEETINGS";
 					case "ExamCheckInEscalationScheduler" -> "EDU_EXAM";

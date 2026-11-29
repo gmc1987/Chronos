@@ -13,11 +13,14 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /** 所有行业应用统一返回结构化错误，避免异常转发被安全链误映射为 403。 */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 	private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+	private static final DisconnectedClientHelper DISCONNECTED_CLIENT =
+			new DisconnectedClientHelper(GlobalExceptionHandler.class.getName());
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<ResultData<Map<String, String>>> handleValidation(
@@ -74,6 +77,10 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<?> handleGeneric(
 			Exception exception,
 			HttpServletRequest request) {
+		if (DISCONNECTED_CLIENT.checkAndLogClientDisconnectedException(exception)) {
+			// The peer has closed the response stream. There is no response left to write to.
+			return null;
+		}
 		LOGGER.error("Unhandled request exception, uri={}", request.getRequestURI(), exception);
 		if (isVideoRequest(request)) {
 			return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

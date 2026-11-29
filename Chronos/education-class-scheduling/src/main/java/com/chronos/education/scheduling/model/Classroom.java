@@ -47,4 +47,22 @@ public class Classroom extends BaseEntity {
 
 	@Column(name = "enabled", nullable = false)
 	private Boolean enabled = true;
+
+	@Column(name = "scheduling_enabled", nullable = false)
+	private Boolean schedulingEnabled;
+
+	@Column(name = "exam_enabled", nullable = false)
+	private Boolean examEnabled;
+
+	public boolean allowsScheduling() {
+		return Boolean.TRUE.equals(enabled) && Boolean.TRUE.equals(schedulingEnabled);
+	}
+
+	public boolean allowsExams() {
+		return Boolean.TRUE.equals(enabled) && Boolean.TRUE.equals(examEnabled);
+	}
+
+	public static boolean defaultsToTeaching(String type) {
+		return java.util.Set.of("STANDARD", "LAB", "COMPUTER", "SPECIAL").contains(type);
+	}
 }

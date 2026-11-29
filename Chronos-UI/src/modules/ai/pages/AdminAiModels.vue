@@ -27,7 +27,7 @@
       <el-table-column prop="baseUrl" label="Base URL" min-width="190" show-overflow-tooltip />
       <el-table-column label="API Key" min-width="150">
         <template #default="scope">
-          <span v-if="scope.row.hasApiKey">{{ scope.row.maskedApiKey || '已配置' }}</span>
+          <span v-if="scope.row.hasApiKey">已配置</span>
           <span v-else class="muted">未配置</span>
         </template>
       </el-table-column>
@@ -146,8 +146,9 @@
             type="password"
             show-password
             autocomplete="new-password"
-            :placeholder="form.hasApiKey ? `已配置：${form.maskedApiKey || '****'}，留空保持原值` : '请输入 API Key'"
+            :placeholder="form.hasApiKey ? '输入新的 API Key 以替换' : '请输入 API Key'"
           />
+          <div v-if="form.hasApiKey" class="form-tip">API Key 已加密保存，留空会保留当前密钥。</div>
         </el-form-item>
         <el-form-item label="Base URL" prop="baseUrl">
           <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com" />

@@ -18,16 +18,23 @@ const selection = ref({ kind: 'all' })
 const page = ref(1)
 const pageSize = ref(10)
 const loading = ref(false)
+const keyword = ref('')
+const roomTypeFilter = ref('')
 const roomTypes = ref([])
 const dialog = ref(false)
 const busy = ref(false)
 const kind = ref('')
 const form = reactive({})
-const titles = { buildings: '教学楼', floors: '楼层', rooms: '教室' }
+const titles = { buildings: '楼栋', floors: '楼层', rooms: '场地' }
+function applyTypeDefaults(type) {
+  const teaching = ['STANDARD', 'LAB', 'COMPUTER', 'SPECIAL'].includes(type)
+  form.schedulingEnabled = teaching
+  form.examEnabled = teaching
+}
 const url = (path = '', id = organizationId.value) => endpoint + path + '?' + new URLSearchParams({ organizationId: id })
 
 const tree = computed(() => [
-  { key: 'all', kind: 'all', label: '全部教室' },
+  { key: 'all', kind: 'all', label: '全部场地' },
   { key: 'unclassified', kind: 'unclassified', label: '待归类' },
   ...catalog.value.buildings.map(building => ({
     ...building, key: building.id, kind: 'buildings', label: building.buildingName,
@@ -48,6 +55,8 @@ async function reload() {
   if (!id) return
   const selected = selection.value
   const params = new URLSearchParams({ page: page.value - 1, size: pageSize.value })
+  if (keyword.value.trim()) params.set('keyword', keyword.value.trim())
+  if (roomTypeFilter.value) params.set('roomType', roomTypeFilter.value)
   if (selected.kind === 'buildings') params.set('buildingId', selected.id)
   if (selected.kind === 'floors') params.set('floorId', selected.id)
   if (selected.kind === 'unclassified') params.set('unclassified', 'true')
@@ -79,6 +88,8 @@ function selectLocation(node) {
 watch(organizationId, () => {
   catalog.value = emptyCatalog()
   dialog.value = false
+  keyword.value = ''
+  roomTypeFilter.value = ''
   loading.value = false
   selectLocation({ kind: 'all' })
 }, { immediate: true })
@@ -89,7 +100,7 @@ function open(entity, row = null) {
   kind.value = entity
   if (entity === 'rooms') {
     const floorId = row?.floorId || (selection.value.kind === 'floors' ? selection.value.id : '')
-    Object.assign(form, { capacity: 40, roomType: 'STANDARD', enabled: true }, row,
+    Object.assign(form, { capacity: 40, roomType: 'STANDARD', enabled: true, schedulingEnabled: true, examEnabled: true }, row,
       { floorId, buildingId: floorsById.value.get(floorId)?.buildingId || selectedBuilding.value || '' })
   } else {
     Object.assign(form, row || { buildingId: selectedBuilding.value, maxFloorNo: 1 })
@@ -98,7 +109,7 @@ function open(entity, row = null) {
 }
 
 async function save() {
-  if (kind.value === 'rooms' && !form.floorId) return ElMessage.warning('请选择教室所在楼层')
+  if (kind.value === 'rooms' && !form.floorId) return ElMessage.warning('请选择场地所在楼层')
   const id = organizationId.value
   const path = '/' + kind.value + (form.id ? '/' + encodeURIComponent(form.id) : '')
   busy.value = true
@@ -133,14 +144,14 @@ async function remove(entity, id) {
 
 <template>
   <section class="page">
-    <header><h2>教室管理</h2><p>按校区、教学楼和楼层维护排课、考试与预约使用的教室资源。</p></header>
+    <header><h2>场地资源管理</h2><p>按校区、楼栋和楼层维护场地，设置场地的排课与考试用途。</p></header>
     <div class="toolbar">
       <OrganizationSelect v-model="organizationId" school-or-campus-only style="width: 260px" />
-      <el-button v-permission="createPermissions" :disabled="!organizationId" @click="open('buildings')">新增教学楼</el-button>
+      <el-button v-permission="createPermissions" :disabled="!organizationId" @click="open('buildings')">新增楼栋</el-button>
       <el-button v-permission="createPermissions" :disabled="!selectedBuilding" @click="open('floors')">新增楼层</el-button>
-      <el-button v-permission="createPermissions" :disabled="!catalog.floors.length" type="primary" @click="open('rooms')">新增教室</el-button>
+      <el-button v-permission="createPermissions" :disabled="!catalog.floors.length" type="primary" @click="open('rooms')">新增场地</el-button>
       <span v-permission="createPermissions">
-        <AcademicCatalogImport kind="CLASSROOMS" label="教室" :endpoint="endpoint + '/import'" :organization-id="organizationId" @imported="reload" />
+        <AcademicCatalogImport kind="CLASSROOMS" label="场地" :endpoint="endpoint + '/import'" :organization-id="organizationId" @imported="reload" />
       </span>
     </div>
     <div v-if="organizationId" class="layout">
@@ -152,14 +163,24 @@ async function remove(entity, id) {
         </div>
       </aside>
       <div class="room-list">
+      <el-form class="toolbar" inline @submit.prevent="page = 1; reload()">
+        <el-input v-model="keyword" clearable placeholder="搜索场地编码、名称、房间号" style="width: 235px" />
+        <el-select v-model="roomTypeFilter" clearable placeholder="场地类型" style="width: 145px">
+          <el-option v-for="item in roomTypes" :key="item.dictValue" :label="item.dictName" :value="item.dictValue" />
+        </el-select>
+        <el-button type="primary" native-type="submit">查询</el-button>
+        <el-button @click="keyword = ''; roomTypeFilter = ''; page = 1; reload()">重置</el-button>
+      </el-form>
       <el-table v-loading="loading" :data="catalog.rooms" border>
-        <el-table-column prop="roomCode" label="教室编码" min-width="130" />
-        <el-table-column prop="roomName" label="教室名称" min-width="130" />
-        <el-table-column prop="buildingName" label="教学楼" min-width="110" />
+        <el-table-column prop="roomCode" label="场地编码" min-width="130" />
+        <el-table-column prop="roomName" label="场地名称" min-width="130" />
+        <el-table-column prop="buildingName" label="楼栋" min-width="110" />
         <el-table-column label="楼层" width="90"><template #default="{ row }">{{ floorsById.get(row.floorId)?.floorNo ?? '待归类' }}</template></el-table-column>
         <el-table-column prop="roomNumber" label="房间号" width="100" />
         <el-table-column prop="capacity" label="容量" width="75" />
         <el-table-column label="类型" min-width="100"><template #default="{ row }">{{ typeName(row.roomType) }}</template></el-table-column>
+        <el-table-column label="排课" width="75"><template #default="{ row }">{{ row.schedulingEnabled ? '开放' : '关闭' }}</template></el-table-column>
+        <el-table-column label="考试" width="75"><template #default="{ row }">{{ row.examEnabled ? '开放' : '关闭' }}</template></el-table-column>
         <el-table-column prop="equipmentCodes" label="设备" min-width="105" show-overflow-tooltip />
         <el-table-column label="状态" width="90"><template #default="{ row }">{{ row.enabled ? '启用' : '停用' }}</template></el-table-column>
         <el-table-column label="操作" width="130">
@@ -190,7 +211,7 @@ async function remove(entity, id) {
           <el-form-item label="楼栋名称"><el-input v-model="form.buildingName" maxlength="128" /></el-form-item>
         </template>
         <template v-else>
-          <el-form-item label="教学楼">
+          <el-form-item label="楼栋">
             <el-select v-model="form.buildingId" filterable :disabled="kind === 'floors' && !!form.id" @change="form.floorId = ''">
               <el-option v-for="item in catalog.buildings" :key="item.id" :label="item.buildingName" :value="item.id" />
             </el-select>
@@ -209,15 +230,17 @@ async function remove(entity, id) {
               </el-select>
             </el-form-item>
             <el-form-item label="房间号"><el-input v-model="form.roomNumber" maxlength="64" /></el-form-item>
-            <el-form-item label="教室编码"><el-input v-model="form.roomCode" maxlength="64" /></el-form-item>
-            <el-form-item label="教室名称"><el-input v-model="form.roomName" maxlength="128" /></el-form-item>
+            <el-form-item label="场地编码"><el-input v-model="form.roomCode" maxlength="64" /></el-form-item>
+            <el-form-item label="场地名称"><el-input v-model="form.roomName" maxlength="128" /></el-form-item>
             <el-form-item label="容量"><el-input-number v-model="form.capacity" :min="1" :precision="0" /></el-form-item>
             <el-form-item label="类型">
-              <el-select v-model="form.roomType">
+              <el-select v-model="form.roomType" @change="applyTypeDefaults">
                 <el-option v-for="item in roomTypes" :key="item.dictValue" :label="item.dictName" :value="item.dictValue" />
               </el-select>
             </el-form-item>
             <el-form-item label="设备编码"><el-input v-model="form.equipmentCodes" maxlength="1000" /></el-form-item>
+            <el-form-item label="开放排课"><el-switch v-model="form.schedulingEnabled" /></el-form-item>
+            <el-form-item label="开放考试"><el-switch v-model="form.examEnabled" /></el-form-item>
             <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
           </template>
         </template>

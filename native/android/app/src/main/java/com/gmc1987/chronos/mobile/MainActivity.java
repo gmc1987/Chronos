@@ -69,6 +69,31 @@ public final class MainActivity extends Activity implements ScreenHost {
         else pendingDeepLink = intent.getData();
     }
 
+    private static final int CAMERA_PERMISSION_REQUEST = 2091;
+    private Runnable pendingCamera;
+
+    public void withCameraPermission(Runnable openCamera) {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            openCamera.run();
+            return;
+        }
+        pendingCamera = openCamera;
+        requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_PERMISSION_REQUEST);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != CAMERA_PERMISSION_REQUEST) return;
+        Runnable openCamera = pendingCamera;
+        pendingCamera = null;
+        if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (openCamera != null) openCamera.run();
+        } else {
+            android.widget.Toast.makeText(this, "请允许相机权限后再继续", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override
     public void onBackPressed() {
         if (navigator != null && navigator.navigateBack()) return;

@@ -37,6 +37,14 @@
       to="/admin/ai-models"><el-button>配置部署模型</el-button></router-link>
     <router-link v-if="status?.modules?.includes('AI_KNOWLEDGE') && canReadKnowledge"
       to="/admin/education/knowledge"><el-button>打开 AI 知识库</el-button></router-link>
+    <div v-if="status?.modules?.includes('ASSET_MANAGEMENT')" class="toolbar">
+      <router-link v-if="canReadAssets" to="/admin/assets/registry"><el-button>打开资产台账</el-button></router-link>
+      <router-link v-if="canReadAssets" to="/admin/assets/statistics"><el-button>资产统计看板</el-button></router-link>
+      <router-link v-if="canReadVenue" to="/admin/education/classroom-management"><el-button>场地资源管理</el-button></router-link>
+      <router-link v-if="canManage" to="/admin/directory"><el-button>维护组织与人员</el-button></router-link>
+      <router-link v-if="canReadOffice" to="/portal/tasks"><el-button>我的资产待办</el-button></router-link>
+      <router-link to="/portal/apps"><el-button>资产应用</el-button></router-link>
+    </div>
     <div v-if="status?.modules?.includes('COLLABORATION_OFFICE')" class="toolbar">
       <router-link v-if="canReadOffice" to="/portal/collaboration"><el-button>打开协同办公</el-button></router-link>
       <router-link v-if="canReadOffice" to="/portal/tasks"><el-button>我的流程待办</el-button></router-link>
@@ -46,7 +54,7 @@
       <template v-if="canReadTeachingRun">
         <router-link to="/admin/education/academic-lifecycle"><el-button>培养方案</el-button></router-link>
         <router-link to="/admin/education/term-course-plans"><el-button>学期开课计划</el-button></router-link>
-        <router-link to="/admin/education/classroom-management"><el-button>教室管理</el-button></router-link>
+        <router-link to="/admin/education/classroom-management"><el-button>场地资源管理</el-button></router-link>
         <router-link to="/admin/education/scheduling"><el-button>走班排课</el-button></router-link>
         <router-link to="/admin/education/teaching-hours"><el-button>课时台账</el-button></router-link>
       </template>
@@ -92,7 +100,7 @@
     <router-link v-if="status?.modules?.includes('EDU_INTERNSHIP') && canReadInternship"
       to="/admin/education/internships"><el-button>打开实习实训</el-button></router-link>
     <div v-if="status?.modules?.includes('CAMPUS_VENUE')" class="toolbar">
-      <router-link v-if="canReadVenue" to="/admin/education/classroom-management"><el-button>打开教室管理</el-button></router-link>
+      <router-link v-if="canReadVenue" to="/admin/education/classroom-management"><el-button>打开场地资源管理</el-button></router-link>
       <router-link v-if="canReadVenue" to="/admin/education/classroom-reservations"><el-button>打开教室预约</el-button></router-link>
       <router-link v-if="canApplyVenue" to="/portal/education/classroom-reservations"><el-button>我的教室申请</el-button></router-link>
     </div>
@@ -153,6 +161,13 @@
               <el-option value="OFFICE_APPROVER" label="校级办公审批和资源管理" />
             </el-select>
           </el-form-item>
+          <el-form-item v-else-if="form.module === 'ASSET_MANAGEMENT'" label="权限">
+            <el-select v-model="form.assetRole">
+              <el-option value="VIEW" label="本校资产查询" />
+              <el-option value="MANAGE" label="本校资产经办与场地维护" />
+              <el-option value="ASSET_REVIEWER" label="校级资产审核员" />
+            </el-select>
+          </el-form-item>
           <el-form-item v-else label="权限"><el-select v-model="form.manage">
             <el-option :value="false" :label="form.module === 'CAMPUS_VENUE' ? '查询与本人预约' : '只读权限'" /><el-option :value="true" label="管理权限" />
           </el-select></el-form-item>
@@ -197,6 +212,7 @@ const canObserve = hasAdminPermission('education:supervision:assignment:accept')
 const canRectify = hasAdminPermission('education:supervision:rectification:create')
 const canReadExam = hasAdminPermission('education:exam:plan:view', 'education:exam:plan:manage')
 const canReadInternship = hasAdminPermission('education:internship:view')
+const canReadAssets = hasAdminPermission('facility:asset:view')
 const canReadVenue = hasAdminPermission('education:resource:venue:view', 'education:resource:venue:manage')
 const canApplyVenue = hasAdminPermission('education:venue-reservation:apply', 'education:resource:venue:manage')
 const status = ref(null)
@@ -211,6 +227,7 @@ function describe(row) {
   const selections = (status.value?.modules || []).flatMap(code => [
     row.roles.includes('DELIVERY_SCHOOL_' + code + '_VIEW_') ? name(code) + (code === 'CAMPUS_VENUE' ? '（查询与本人预约）' : '（只读）') : '',
     row.roles.includes('DELIVERY_SCHOOL_' + code + '_MANAGE_') ? name(code) + '（管理）' : '',
+    row.roles.includes('DELIVERY_SCHOOL_' + code + '_ASSET_REVIEWER_') ? name(code) + '（资产审核）' : '',
     row.roles.includes('DELIVERY_SCHOOL_' + code + '_OFFICE_APPROVER_') ? name(code) + '（校级办公审核）' : '',
     row.roles.includes('DELIVERY_SCHOOL_' + code + '_SUPERVISOR_') ? name(code) + '（督导员）' : '',
     row.roles.includes('DELIVERY_SCHOOL_' + code + '_TEACHER_') ? name(code) + '（授课与整改）' : '',
@@ -223,7 +240,7 @@ function open(type, row) {
   Object.keys(form).forEach(key => delete form[key])
   mode.value = type
   Object.assign(form, type === 'grant'
-    ? { username: row.username, module: assignableModules.value[0], manage: false, supervisionRole: 'VIEW', personnelRole: 'VIEW', officeRole: 'VIEW', enabled: true }
+    ? { username: row.username, module: assignableModules.value[0], manage: false, supervisionRole: 'VIEW', personnelRole: 'VIEW', officeRole: 'VIEW', assetRole: 'VIEW', enabled: true }
     : type === 'account' ? { organizationId: schools.value[0]?.id, username: '', displayName: '', password: '' }
     : { code: '', name: '' })
   visible.value = true
@@ -240,7 +257,7 @@ async function load() {
 async function save() {
   saving.value = true
   try {
-    const { supervisionRole, personnelRole, officeRole, ...body } = form
+    const { supervisionRole, personnelRole, officeRole, assetRole, ...body } = form
     if (mode.value === 'grant' && body.module === 'EDU_SUPERVISION') {
       body.manage = supervisionRole === 'MANAGE'
       if (['SUPERVISOR', 'TEACHER'].includes(supervisionRole)) body.duty = supervisionRole
@@ -252,6 +269,10 @@ async function save() {
     if (mode.value === 'grant' && body.module === 'COLLABORATION_OFFICE') {
       body.manage = officeRole === 'MANAGE'
       if (officeRole === 'OFFICE_APPROVER') body.duty = officeRole
+    }
+    if (mode.value === 'grant' && body.module === 'ASSET_MANAGEMENT') {
+      body.manage = assetRole === 'MANAGE'
+      if (assetRole === 'ASSET_REVIEWER') body.duty = assetRole
     }
     await { school: api.createSchool, account: api.createAccount, grant: api.updateGrant }[mode.value](body)
     delete form.password

@@ -46,7 +46,10 @@ public class DataScopeServiceImpl implements IDataScopeService {
 		Set<String> orgIds = new HashSet<>(), unitIds = new HashSet<>(), employeeIds = new HashSet<>();
 		if (employeeId != null)
 			employeeIds.add(employeeId);
-		var roleIds = user.getRoles().stream().map(BaseEntity::getId).toList();
+		var roleIds = user.getRoles().stream()
+				.filter(role -> Integer.valueOf(1).equals(role.getStatus()))
+				.map(BaseEntity::getId)
+				.toList();
 		List<RoleDataScope> configured = roleIds.isEmpty() ? List.of() : scopes.findByRoleIdIn(roleIds);
 		if (configured.stream().anyMatch(s -> "ALL".equals(s.getScopeType())))
 			return new DataScopeContext(

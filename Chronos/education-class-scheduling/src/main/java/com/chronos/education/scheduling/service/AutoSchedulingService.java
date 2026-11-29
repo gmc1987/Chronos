@@ -623,7 +623,8 @@ public class AutoSchedulingService {
 		}
 		Map<String, TeacherAcademicProfile> teacherById = teacherProfiles.findAll().stream()
 				.collect(Collectors.toMap(TeacherAcademicProfile::getId, item -> item));
-		List<Classroom> availableRooms = classrooms.findByEnabledTrueOrderByRoomCode();
+		List<Classroom> availableRooms = classrooms.findByEnabledTrueOrderByRoomCode().stream()
+				.filter(Classroom::allowsScheduling).toList();
 		// 公共课可跨校区，但只能使用本学期实际开课的校区，避免选到其他演示学校的教室。
 		Set<String> termCampusIds = semesterOfferings.stream()
 				.map(CourseOffering::getCampusId)
@@ -910,7 +911,7 @@ public class AutoSchedulingService {
 	}
 
 	private boolean roomSuitable(CourseOffering offering, Classroom room) {
-		return room.getCapacity() >= offering.getStudentCount()
+		return room.allowsScheduling() && room.getCapacity() >= offering.getStudentCount()
 				&& containsAllCodes(room.getEquipmentCodes(), offering.getRequiredEquipmentCodes())
 				&& (offering.getRequiredRoomType() == null
 						|| offering.getRequiredRoomType().isBlank()

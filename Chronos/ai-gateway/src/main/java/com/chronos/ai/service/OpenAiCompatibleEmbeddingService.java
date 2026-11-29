@@ -28,7 +28,11 @@ public class OpenAiCompatibleEmbeddingService implements EmbeddingService {
 	}
 
 	@Override
-	public List<float[]> embed(List<String> texts, String modelId) {
+	public String requireEnabledModel(String modelId) {
+		return enabledModel(modelId).getId();
+	}
+
+	private AiModel enabledModel(String modelId) {
 		AiModel model = modelId == null || modelId.isBlank()
 				? models.findFirstDefaultEmbedding().orElseThrow(() -> new AiModelConfigurationException("未配置默认 Embedding 模型"))
 				: models.findById(modelId).orElseThrow(() -> new AiModelConfigurationException("Embedding 模型不存在"));
@@ -38,6 +42,12 @@ public class OpenAiCompatibleEmbeddingService implements EmbeddingService {
 		if (model.getApiKeyCiphertext() == null || model.getApiKeyCiphertext().isBlank()) {
 			throw new AiModelConfigurationException("Embedding API Key 未配置");
 		}
+		return model;
+	}
+
+	@Override
+	public List<float[]> embed(List<String> texts, String modelId) {
+		AiModel model = enabledModel(modelId);
 		if (encryption == null) throw new AiModelConfigurationException("平台加密 provider 未配置");
 		String apiKey = encryption.decrypt(model.getApiKeyCiphertext());
 		String base = model.getBaseUrl();

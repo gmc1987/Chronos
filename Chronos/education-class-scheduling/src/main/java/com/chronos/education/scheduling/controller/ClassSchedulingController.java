@@ -106,7 +106,8 @@ public class ClassSchedulingController {
 		var offerings = dataScopes.visibleOfferings(scope, service.offerings(semesterCode));
 		var teachers = academicData.teachers(scope);
 		var classes = academicData.administrativeClasses(scope);
-		var classrooms = dataScopes.visibleClassrooms(scope, service.classrooms());
+		var classrooms = dataScopes.visibleClassrooms(scope, service.classrooms()).stream()
+				.filter(Classroom::allowsScheduling).toList();
 		if (campusIds != null) {
 			offerings = offerings.stream().filter(item -> campusIds.contains(item.getCampusId())).toList();
 			var teacherIds = offerings.stream().map(CourseOffering::getTeacherId).collect(java.util.stream.Collectors.toSet());
@@ -451,11 +452,13 @@ public class ClassSchedulingController {
 	@PreAuthorize("@iamAuthorization.any(authentication,'education:resource:venue:view','education:resource:venue:manage')")
 	public ResultData<?> classrooms(
 			@RequestParam(required = false) String organizationId,
+			@RequestParam(defaultValue = "SCHEDULING") VenueUsage usage,
 			@RequestParam(required = false) Integer page,
 			@RequestParam(required = false) Integer size,
 			Authentication authentication) {
 		var scope = dataScopes.resolve(authentication.getName());
-		List<Classroom> visible = dataScopes.visibleClassrooms(scope, service.classrooms());
+		List<Classroom> visible = dataScopes.visibleClassrooms(scope, service.classrooms()).stream()
+				.filter(usage == VenueUsage.EXAM ? Classroom::allowsExams : Classroom::allowsScheduling).toList();
 		var campuses = dataScopes.scheduleOrganizationCampuses(scope, organizationId);
 		if (campuses != null) {
 			visible = visible.stream().filter(item -> campuses.contains(item.getCampusId())).toList();
@@ -467,6 +470,8 @@ public class ClassSchedulingController {
 						page == null ? 0 : page,
 						size == null ? 10 : size));
 	}
+
+	public enum VenueUsage { SCHEDULING, EXAM }
 
 	@PostMapping("/admin/education/classrooms")
 	@PreAuthorize("@iamAuthorization.any(authentication,'education:resource:venue:create','education:resource:venue:manage')")

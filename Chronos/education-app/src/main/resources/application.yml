@@ -14,6 +14,10 @@ security:
 spring:
   application:
     name: Chronos-Education
+  data:
+    redis:
+      host: ${CHRONOS_REDIS_HOST:127.0.0.1}
+      port: ${CHRONOS_REDIS_PORT:6379}
   datasource:
     type: com.alibaba.druid.pool.DruidDataSource
     # Local defaults keep the app runnable; deployment acceptance still requires
@@ -65,12 +69,6 @@ management:
     metrics:
       export:
         enabled: ${CHRONOS_METRICS_PROMETHEUS_ENABLED:true}
-  data:
-    redis:
-      host: ${CHRONOS_REDIS_HOST:127.0.0.1}
-      port: ${CHRONOS_REDIS_PORT:6379}
-          
-
 flowable:
   # Flowable 表结构同样由 Flyway 基线管理，生产环境禁止引擎在启动时静默改表。
   database-schema-update: ${CHRONOS_FLOWABLE_SCHEMA_UPDATE:false}
@@ -103,6 +101,8 @@ chronos:
     encryption-key: ${CHRONOS_ENCRYPTION_KEY:}
   industry:
     active: EDUCATION
+  milvus:
+    endpoint: ${CHRONOS_MILVUS_ENDPOINT:http://127.0.0.1:19530}
   domain-events:
     # Leave blank to retain events durably without external delivery.
     webhook-url: ${CHRONOS_DOMAIN_EVENTS_WEBHOOK_URL:}
@@ -131,6 +131,7 @@ chronos:
     storage-type: ${CHRONOS_MESSAGE_STORAGE_TYPE:MINIO}
     storage-path: ${CHRONOS_MESSAGE_STORAGE_PATH:./data/publications}
     minio-bucket: ${CHRONOS_MESSAGE_MINIO_BUCKET:chronos-education-publications}
+#    minio-bucket: ${CHRONOS_MESSAGE_MINIO_BUCKET:chronos-asset-delivery-qa}
     lifecycle-delay-ms: ${CHRONOS_MESSAGE_LIFECYCLE_DELAY_MS:30000}
     delivery-delay-ms: ${CHRONOS_MESSAGE_DELIVERY_DELAY_MS:10000}
   workflow:

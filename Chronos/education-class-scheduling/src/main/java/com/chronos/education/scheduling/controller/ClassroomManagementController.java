@@ -37,9 +37,10 @@ public class ClassroomManagementController {
 	public ResultData<ClassroomManagementService.Catalog> catalog(@RequestParam String organizationId,
 			@RequestParam(defaultValue = "") String buildingId, @RequestParam(defaultValue = "") String floorId,
 			@RequestParam(defaultValue = "false") boolean unclassified,
+			@RequestParam(defaultValue = "") String keyword, @RequestParam(defaultValue = "") String roomType,
 			@RequestParam(required = false) Integer page, @RequestParam(defaultValue = "10") int size,
 			Authentication actor) {
-		return ok(management.catalog(campus(actor, organizationId), buildingId, floorId, unclassified, page, size));
+		return ok(management.catalog(campus(actor, organizationId), buildingId, floorId, unclassified, keyword, roomType, page, size));
 	}
 
 	@PostMapping("/buildings")

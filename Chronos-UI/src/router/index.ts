@@ -106,6 +106,15 @@ const AdminTechnicians = () => import('../modules/facility/pages/AdminTechnician
 const AdminMaintenanceMaterials = () => import('../modules/facility/pages/AdminMaintenanceMaterials.vue')
 const AdminMaterialRequests = () => import('../modules/facility/pages/AdminMaterialRequests.vue')
 const AdminMaintenanceLedger = () => import('../modules/facility/pages/AdminMaintenanceLedger.vue')
+const PortalAssetWork = () => import('../modules/facility/pages/PortalAssetWork.vue')
+const AdminAssetMaintenance = () => import('../modules/facility/pages/AdminAssetMaintenance.vue')
+const PortalAssetStocktakes = () => import('../modules/facility/pages/PortalAssetStocktakes.vue')
+const PortalAssetIntake = () => import('../modules/facility/pages/PortalAssetIntake.vue')
+const AdminAssetStocktakeDifferences = () => import('../modules/facility/pages/AdminAssetStocktakeDifferences.vue')
+const AdminAssetStatistics = () => import('../modules/facility/pages/AdminAssetStatistics.vue')
+const AdminAssetStocktakes = () => import('../modules/facility/pages/AdminAssetStocktakes.vue')
+const AdminAssetRequests = () => import('../modules/facility/pages/AdminAssetRequests.vue')
+const AdminAssetOperations = () => import('../modules/facility/pages/AdminAssetOperations.vue')
 const AdminFacilityAssets = () => import('../modules/facility/pages/AdminFacilityAssets.vue')
 const PortalRepairOrders = () => import('../modules/facility/pages/PortalRepairOrders.vue')
 
@@ -159,6 +168,9 @@ const router = createRouter({
         { path: 'publications', name: 'portal-publications', component: PortalPublications },
         { path: 'publications/:id', name: 'portal-publication-detail', component: PortalPublicationDetail },
         { path: 'facility/repairs', name: 'portal-facility-repairs', component: PortalRepairOrders },
+        { path: 'facility/asset-work', name: 'portal-asset-work', component: PortalAssetWork },
+        { path: 'facility/asset-stocktakes', name: 'portal-facility-asset-stocktakes', component: PortalAssetStocktakes },
+        { path: 'facility/asset-intake', name: 'portal-facility-asset-intake', component: PortalAssetIntake },
       ],
     },
     { path: '/admin/login', name: 'admin-login', component: AdminLogin },
@@ -211,7 +223,23 @@ const router = createRouter({
           meta: { requiredPermissions: ['facility:material-request:view', 'facility:material-request:manage'] } },
         { path: 'facility/ledger', name: 'admin-facility-ledger', component: AdminMaintenanceLedger,
           meta: { requiredPermissions: ['facility:ledger:view', 'facility:repair:manage'] } },
-        { path: 'facility/assets', name: 'admin-facility-assets', component: AdminFacilityAssets,
+        { path: 'facility/assets', redirect: { name: 'admin-facility-assets' } },
+        { path: 'assets', redirect: { name: 'admin-facility-assets' } },
+        { path: 'assets/registry', name: 'admin-facility-assets', component: AdminFacilityAssets,
+          meta: { requiredPermissions: ['facility:asset:view'] } },
+        { path: 'assets/requests', name: 'admin-asset-requests', component: AdminAssetRequests,
+          meta: { requiredPermissions: ['facility:asset:view', 'facility:asset:manage', 'facility:asset-lifecycle:review'] } },
+        { path: 'assets/stocktakes', name: 'admin-asset-stocktakes', component: AdminAssetStocktakes,
+          meta: { requiredPermissions: ['facility:asset:view', 'facility:asset:manage', 'facility:asset-lifecycle:review'] } },
+        { path: 'assets/stocktake-differences', name: 'admin-asset-stocktake-differences', component: AdminAssetStocktakeDifferences,
+          meta: { requiredPermissions: ['facility:asset:view', 'facility:asset:manage', 'facility:asset-lifecycle:review'] } },
+        { path: 'assets/statistics', name: 'admin-asset-statistics', component: AdminAssetStatistics,
+          meta: { requiredPermissions: ['facility:asset:view', 'facility:asset:manage', 'facility:asset-lifecycle:review'] } },
+        { path: 'assets/maintenance', name: 'admin-asset-maintenance', component: AdminAssetMaintenance,
+          meta: { requiredPermissions: ['facility:asset:view'] } },
+        { path: 'assets/inventory', name: 'admin-asset-inventory', component: AdminAssetOperations, props: { kind: 'inventory' },
+          meta: { requiredPermissions: ['facility:material:view', 'facility:material:manage'] } },
+        { path: 'assets/incidents', name: 'admin-asset-incidents', component: AdminAssetOperations, props: { kind: 'incidents' },
           meta: { requiredPermissions: ['facility:asset:view'] } },
         { path: 'education/meeting/recurring', name: 'admin-education-recurring-meetings', component: AdminRecurringMeetings },
         { path: 'education/teaching-center/plan', name: 'admin-education-teaching-plan', component: AdminTeachingPlan },
@@ -282,7 +310,7 @@ router.beforeEach((to) => {
     const licensedPublicationDetail = to.name === 'portal-publication-detail'
       && delivery.routes?.includes('/portal/publications')
     const licensedWorkflowForm = to.name === 'portal-workflow-forms'
-      && delivery.modules?.includes('COLLABORATION_OFFICE')
+      && delivery.modules?.some((code: string) => ['COLLABORATION_OFFICE', 'ASSET_MANAGEMENT'].includes(code))
     if (delivery.mode === 'customer' && to.path !== '/account/change-password'
         && to.path !== '/admin/delivery-access' && !delivery.routes?.includes(to.path) && !licensedPublicationDetail && !licensedWorkflowForm) {
       return '/admin/delivery-access'

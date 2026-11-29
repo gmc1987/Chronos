@@ -1,9 +1,9 @@
 <template>
   <div class="portal-shell" :class="{ 'agent-view-open': agentOpen }">
     <header class="portal-header">
-      <RouterLink class="portal-brand" to="/portal"><span>C</span><strong>Chronos</strong><small>{{ branding.portalSubtitle }}</small></RouterLink>
+      <RouterLink class="portal-brand" :to="assetOnly ? '/portal/apps' : '/portal'"><span>C</span><strong>Chronos</strong><small>{{ branding.portalSubtitle }}</small></RouterLink>
       <nav>
-        <RouterLink to="/portal">工作台</RouterLink>
+        <RouterLink v-if="!assetOnly" to="/portal">工作台</RouterLink>
         <RouterLink to="/portal/apps">应用中心</RouterLink>
         <RouterLink to="/portal/tasks">流程任务</RouterLink>
       </nav>
@@ -18,7 +18,7 @@
     <main class="portal-main"><RouterView @context="setContext" /></main>
     <AgentWorkspaceDrawer v-if="canUseAgent" :open="agentOpen" @close="closeAgent" />
     <nav class="portal-mobile-nav" aria-label="移动端主导航">
-      <RouterLink to="/portal"><span aria-hidden="true">⌂</span><small>工作台</small></RouterLink>
+      <RouterLink v-if="!assetOnly" to="/portal"><span aria-hidden="true">⌂</span><small>工作台</small></RouterLink>
       <RouterLink to="/portal/apps"><span aria-hidden="true">▦</span><small>应用</small></RouterLink>
       <RouterLink to="/portal/tasks"><span aria-hidden="true">✓</span><small>待办</small></RouterLink>
       <button type="button" @click="logout"><span aria-hidden="true">{{ avatarText }}</span><small>退出</small></button>
@@ -30,7 +30,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { MagicStick } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clearAdminTokens, getAdminUsername, canUseOperationAgent } from '../../store/auth'
+import { clearAdminTokens, getAdminUsername, getDeliveryContext, canUseOperationAgent } from '../../store/auth'
 import { industryBranding } from '../../industries/core'
 import { portalBootstrap } from '../../api/portal'
 import AgentWorkspaceDrawer from '../../modules/agent/components/AgentWorkspaceDrawer.vue'
@@ -40,6 +40,9 @@ const route = useRoute()
 const branding = industryBranding
 const username = getAdminUsername()
 const user = reactive({})
+const delivery = getDeliveryContext()
+const assetOnly = delivery.mode === 'customer' && delivery.modules?.length === 1
+  && delivery.modules.includes('ASSET_MANAGEMENT')
 const canUseAgent = canUseOperationAgent()
 const agentOpen = ref(canUseAgent && localStorage.getItem('chronos.agent.view.open') === 'true')
 const setAgentOpen = value => { agentOpen.value = value; localStorage.setItem('chronos.agent.view.open', String(value)) }

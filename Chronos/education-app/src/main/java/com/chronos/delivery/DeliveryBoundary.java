@@ -125,6 +125,9 @@ class DeliveryBoundary implements WebMvcConfigurer {
 			public boolean allows(String flowCode) {
 				if (!license.customer() || flowCode == null) return true;
 				if (COLLABORATION_FLOWS.contains(flowCode)) return license.moduleAllowed("COLLABORATION_OFFICE");
+				if (assetWorkflow(flowCode)) {
+					return license.moduleAllowed("ASSET_MANAGEMENT");
+				}
 				if (flowCode.startsWith(com.chronos.education.scheduling.service.TeacherPersonnelWorkflowService.PREFIX)) {
 					return license.moduleAllowed("EDU_TEACHER_PERSONNEL");
 				}
@@ -134,7 +137,7 @@ class DeliveryBoundary implements WebMvcConfigurer {
 					case "EDU_CLASSROOM_RESERVATION_APPROVAL" -> license.moduleAllowed("CAMPUS_VENUE");
 					case "EDU_COURSE_ADJUSTMENT_APPROVAL" -> license.moduleAllowed("EDU_TEACHING_OPERATIONS")
 							&& license.moduleAllowed("COLLABORATION_OFFICE");
-					default -> true;
+					default -> !assetOnly();
 				};
 			}
 
@@ -145,6 +148,7 @@ class DeliveryBoundary implements WebMvcConfigurer {
 
 			@Override
 			public boolean startsInLauncher(String flowCode) {
+				if (assetWorkflow(flowCode)) return false;
 				return !license.customer() || flowCode == null || !COLLABORATION_FLOWS.contains(flowCode);
 			}
 
@@ -294,6 +298,16 @@ class DeliveryBoundary implements WebMvcConfigurer {
 					return true;
 				}
 				String actual = path;
+				boolean assets = license.moduleAllowed("ASSET_MANAGEMENT");
+				var assetActor = SecurityContextHolder.getContext().getAuthentication();
+				if (assetPortalPath(actual) && !assets) {
+					throw new AccessDeniedException("该部署未开通资产管理");
+				}
+				if (assets && assetOnly() && actual.startsWith("/admin/iam/")
+						&& !deploymentAdministrator(assetActor)) {
+					throw new AccessDeniedException("资产交付的基础组织档案由集团管理员维护");
+				}
+				if (assets && assetSupport(request, actual)) return true;
 				if (!("GET".equals(request.getMethod()) && "/ai-model/models/options".equals(actual))
 						&& (DeliveryCatalog.matches(actual, "/ai-model/models")
 								|| DeliveryCatalog.matches(actual, "/ai-model/usage"))) {
@@ -380,6 +394,48 @@ class DeliveryBoundary implements WebMvcConfigurer {
 		});
 	}
 
+	private boolean assetOnly() {
+		return license.products().size() == 1 && license.moduleAllowed("ASSET_MANAGEMENT");
+	}
+
+	private boolean assetPortalPath(String path) {
+		return List.of("/portal/facility/asset-stocktakes", "/portal/facility/asset-maintenance",
+				"/portal/facility/asset-issues", "/portal/facility/asset-intake").stream()
+				.anyMatch(prefix -> DeliveryCatalog.matches(path, prefix));
+	}
+
+	private boolean assetSupport(HttpServletRequest request, String path) {
+		String method = request.getMethod();
+		if ("GET".equals(method) && "/dicts/list".equals(path)) {
+			String code = request.getParameter("dictCode");
+			return code != null && Set.of("FACILITY_ASSET_TYPE", "FACILITY_ASSET_STATUS", "FACILITY_ASSET_SOURCE").contains(code);
+		}
+		if ("GET".equals(method) && Set.of("/workflow-tasks/pending", "/workflow-tasks/handled",
+				"/workflow-instances/initiated").contains(path)) return true;
+		if (("GET".equals(method) && path.matches("/workflow-instances/[A-Za-z0-9-]+/(forms|version)"))
+				|| ("POST".equals(method) && path.matches("/workflow-tasks/[A-Za-z0-9-]+/(claim|unclaim|complete|reject)"))) {
+			String[] parts = path.split("/");
+			String flowCode = jdbc.query("""
+					SELECT d.flow_code FROM wf_instance i JOIN wf_definition d ON i.definition_id=d.id
+					WHERE i.id=?
+					""", result -> result.next() ? result.getString(1) : null,
+					parts[1].equals("workflow-tasks") ? workflowTaskInstance(parts[2]) : parts[2]);
+			return assetWorkflow(flowCode);
+		}
+		if ("POST".equals(method) && path.matches("/portal/applications/[A-Za-z0-9-]+/visit")) {
+			return Boolean.TRUE.equals(jdbc.queryForObject("""
+					SELECT EXISTS (SELECT 1 FROM t_portal_application WHERE id=? AND route_path IN
+					    ('/portal/facility/asset-stocktakes','/portal/facility/asset-intake','/portal/tasks'))
+					""", Boolean.class, path.split("/")[3]));
+		}
+		return false;
+	}
+
+	private String workflowTaskInstance(String taskId) {
+		return jdbc.query("SELECT instance_id FROM wf_task WHERE id=?",
+				result -> result.next() ? result.getString(1) : null, taskId);
+	}
+
 	private boolean deploymentAdministrator(org.springframework.security.core.Authentication actor) {
 		return DeliveryAccessController.owner(actor) || (actor != null && actor.getAuthorities().stream()
 				.anyMatch(grant -> ("ROLE_CODE_" + CustomerDelegation.GROUP_ROLE).equals(grant.getAuthority())));
@@ -403,6 +459,11 @@ class DeliveryBoundary implements WebMvcConfigurer {
 				WHERE f.id=? AND f.business_type=? AND f.status='ACTIVE' AND s.status='ACTIVE'
 				""", String.class, match.group(1), businessType);
 		return !shares.isEmpty() && collaborationFiles.canRead(actor.getName(), businessType, shares.getFirst());
+	}
+
+	private static boolean assetWorkflow(String flowCode) {
+		return com.chronos.facility.service.FacilityAssetStocktakeService.FLOW.equals(flowCode)
+				|| (flowCode != null && flowCode.startsWith(com.chronos.facility.service.FacilityAssetWorkflowAccess.PREFIX));
 	}
 
 	private boolean officeApplicationWrite(HttpServletRequest request, String path) {
@@ -452,7 +513,11 @@ class DeliveryBoundary implements WebMvcConfigurer {
 	}
 }
 
-@ControllerAdvice(assignableTypes = com.chronos.controller.AuthController.class)
+@ControllerAdvice(assignableTypes = {
+		com.chronos.controller.AuthController.class,
+		com.chronos.controller.PortalController.class,
+		com.chronos.controller.PortalAggregationController.class
+})
 class DeliveryNavigation implements ResponseBodyAdvice<Object> {
 	private final CustomerLicense license;
 
@@ -475,10 +540,40 @@ class DeliveryNavigation implements ResponseBodyAdvice<Object> {
 			visible.put("delivery", license.status());
 			return SalesDeliveryController.ok(visible);
 		}
+		if (license.customer() && license.moduleAllowed("ASSET_MANAGEMENT")) {
+			String path = request.getURI().getPath();
+			if (path.endsWith("/portal/applications") && result.getData() instanceof List<?> applications) {
+				return SalesDeliveryController.ok(filterApplications(applications));
+			}
+			if (path.endsWith("/portal/bootstrap") && result.getData() instanceof Map<?, ?> data) {
+				Map<Object, Object> visible = new LinkedHashMap<>(data);
+				if (data.get("applications") instanceof List<?> apps) visible.put("applications", filterApplications(apps));
+				if (license.products().size() == 1) {
+					visible.put("delivery", license.status());
+					visible.put("widgets", List.of());
+					visible.put("favorites", List.of());
+					visible.put("recentVisits", List.of());
+					if (data.get("contributions") instanceof Map<?, ?> contributions) {
+						Map<Object, Object> licensed = new LinkedHashMap<>();
+						contributions.forEach((key, value) -> {
+							if ("WORKFLOW".equals(key) || "PORTAL".equals(key)) licensed.put(key, value);
+						});
+						visible.put("contributions", licensed);
+					}
+				}
+				return SalesDeliveryController.ok(visible);
+			}
+		}
 		if ("navigation".equals(method.getMethod().getName()) && result.getData() instanceof List<?> menus) {
 			return SalesDeliveryController.ok(filter(menus));
 		}
 		return body;
+	}
+
+	private List<?> filterApplications(List<?> applications) {
+		var paths = license.status().routes();
+		return applications.stream().filter(item -> item instanceof Map<?, ?> app
+				&& paths.contains(app.get("routePath"))).toList();
 	}
 
 	private List<MenuVO> filter(List<?> data) {

@@ -34,12 +34,12 @@ public class ClassroomManagementService {
 
 	@Transactional(readOnly = true)
 	public Catalog catalog(String campusId) {
-		return catalog(campusId, "", "", false, null, 10);
+		return catalog(campusId, "", "", false, "", "", null, 10);
 	}
 
 	@Transactional(readOnly = true)
 	public Catalog catalog(String campusId, String buildingId, String floorId, boolean unclassified,
-			Integer page, int size) {
+			String keyword, String roomType, Integer page, int size) {
 		var buildings = jdbc.query("""
 				select id, building_code, building_name from edu_teaching_building
 				where campus_id = ? order by building_code
@@ -49,12 +49,13 @@ public class ClassroomManagementService {
 				join edu_teaching_building b on b.id = f.building_id
 				where b.campus_id = ? order by f.floor_no
 				""", (row, index) -> new Floor(row.getString(1), row.getString(2), row.getInt(3)), campusId);
-		if (page == null) {
+		if (page == null && buildingId.isEmpty() && floorId.isEmpty() && !unclassified
+				&& keyword.isEmpty() && roomType.isEmpty()) {
 			var all = rooms.findByCampusIdOrderByRoomCode(campusId);
 			return new Catalog(buildings, floors, all, all.size());
 		}
-		var result = rooms.findCatalogPage(campusId, buildingId, floorId, unclassified,
-				org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size))));
+		var result = rooms.findCatalogPage(campusId, buildingId, floorId, unclassified, keyword.strip(), roomType,
+				org.springframework.data.domain.PageRequest.of(page == null ? 0 : Math.max(0, page), Math.max(1, Math.min(100, size))));
 		return new Catalog(buildings, floors, result.getContent(), result.getTotalElements());
 	}
 

@@ -9,6 +9,8 @@ import java.util.function.Consumer;
 public final class DocumentPicker {
     private static final int OPEN_REQUEST = 4811;
     private static final int SAVE_REQUEST = 4812;
+    private static final int CAMERA_REQUEST = 4813;
+    private Consumer<android.graphics.Bitmap> cameraCallback;
     private Consumer<Uri> openCallback;
     private Consumer<Uri> saveCallback;
 
@@ -28,6 +30,16 @@ public final class DocumentPicker {
         activity.startActivityForResult(intent, OPEN_REQUEST);
     }
 
+    public void takePhoto(Activity activity, Consumer<android.graphics.Bitmap> callback) {
+        try {
+            cameraCallback = callback;
+            activity.startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), CAMERA_REQUEST);
+        } catch (android.content.ActivityNotFoundException error) {
+            cameraCallback = null;
+            android.widget.Toast.makeText(activity, "设备没有可用相机，请从相册选择", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     public void create(Activity activity, String fileName, String mimeType, Consumer<Uri> callback) {
         saveCallback = callback;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -38,6 +50,15 @@ public final class DocumentPicker {
     }
 
     public boolean handle(int requestCode, int resultCode, Intent data) {
+        if (requestCode == CAMERA_REQUEST) {
+            Consumer<android.graphics.Bitmap> callback = cameraCallback;
+            cameraCallback = null;
+            if (callback != null && resultCode == Activity.RESULT_OK && data != null && data.getExtras() != null
+                    && data.getExtras().get("data") instanceof android.graphics.Bitmap) {
+                callback.accept((android.graphics.Bitmap) data.getExtras().get("data"));
+            }
+            return true;
+        }
         Consumer<Uri> callback;
         if (requestCode == OPEN_REQUEST) {
             callback = openCallback;

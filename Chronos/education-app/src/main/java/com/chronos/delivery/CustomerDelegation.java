@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 class CustomerDelegation {
 	static final String GROUP_ROLE = "DELIVERY_GROUP_ADMIN";
 	static final String ACCESS_MENU = "76207000-0000-4000-8000-000000000002";
+	private static final Set<String> ASSET_REVIEW = Set.of("facility:asset:view", "facility:asset-lifecycle:review",
+			"workflow:instance:view", "workflow:task:claim", "workflow:task:approve", "workflow:task:reject");
 	private final JdbcTemplate jdbc;
 	private final IAdminUserRepository users;
 	private final IOrganizationRepository organizations;
@@ -62,6 +65,10 @@ class CustomerDelegation {
 		for (var product : licensed(modules)) {
 			addPermissions(groupRole, product, true);
 			if ("EDU_TEACHER_PERSONNEL".equals(product.code())) grantPersonnelStart(GROUP_ROLE);
+			if ("ASSET_MANAGEMENT".equals(product.code())) {
+				grantRole(groupRole, ASSET_REVIEW, product.menus());
+				grantRole(groupRole, Set.of("iam:directory:view", "iam:directory:manage"), List.of("/admin/directory"));
+			}
 		}
 		if (modules.contains("AI_KNOWLEDGE") || modules.contains("EDU_OPERATIONS_AGENT")) {
 			grantRole(groupRole, java.util.Set.of("ai:model:manage"), List.of("/admin/ai-models"));
@@ -143,6 +150,7 @@ class CustomerDelegation {
 			case "PERSONNEL_REVIEWER" -> "校级人事审核员";
 			case "PERSONNEL_GROUP_REVIEWER" -> "集团人事审核员";
 			case "OFFICE_APPROVER" -> "校级办公审批员";
+			case "ASSET_REVIEWER" -> "校级资产审核员";
 			case "MANAGE" -> "学校管理员";
 			default -> "学校查看员";
 		};
@@ -160,13 +168,17 @@ class CustomerDelegation {
 			if ("COLLABORATION_OFFICE".equals(product.code())) {
 				grantCollaborationRuntime(role, manage, false);
 				if (manage && command.enabled()) {
-					bindOfficeEmployee(user, school);
+					bindEmployee(user, school);
 					grantOfficeStart(code);
 				}
 			} else {
 				addPermissions(role, product, manage);
 			}
 			if (manage && "EDU_TEACHER_PERSONNEL".equals(product.code())) grantPersonnelStart(code);
+			if (manage && command.enabled() && "ASSET_MANAGEMENT".equals(product.code())) bindEmployee(user, school);
+		} else if ("ASSET_MANAGEMENT".equals(product.code())) {
+			grantRole(role, ASSET_REVIEW, List.of("/admin/assets/requests", "/admin/assets/stocktakes",
+					"/admin/assets/stocktake-differences", "/admin/assets/statistics", "/portal/tasks"));
 		} else if ("COLLABORATION_OFFICE".equals(product.code())) {
 			grantCollaborationRuntime(role, false, true);
 		} else if ("EDU_TEACHER_PERSONNEL".equals(product.code())) {
@@ -185,6 +197,7 @@ class CustomerDelegation {
 	private boolean validDuty(String product, String duty) {
 		return switch (product) {
 			case "COLLABORATION_OFFICE" -> "OFFICE_APPROVER".equals(duty);
+			case "ASSET_MANAGEMENT" -> "ASSET_REVIEWER".equals(duty);
 			case "EDU_SUPERVISION" -> java.util.Set.of("SUPERVISOR", "TEACHER").contains(duty);
 			case "EDU_TEACHER_PERSONNEL" -> java.util.Set.of("PERSONNEL_REVIEWER", "PERSONNEL_GROUP_REVIEWER").contains(duty);
 			default -> false;
@@ -263,7 +276,7 @@ class CustomerDelegation {
 				""", roleCode, roleCode);
 	}
 
-	private void bindOfficeEmployee(AdminUser user, String school) {
+	private void bindEmployee(AdminUser user, String school) {
 		if (user.getEmployeeId() != null) return;
 		var employee = new Employee();
 		employee.setEmployeeName(user.getDisplayName());

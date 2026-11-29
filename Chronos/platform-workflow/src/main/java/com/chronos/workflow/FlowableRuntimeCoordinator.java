@@ -174,17 +174,23 @@ public class FlowableRuntimeCoordinator {
 		return instances.save(instance);
 	}
 
+	public WorkflowInstance approve(WorkflowInstance instance, WorkflowTask projection, String actor, String comment) {
+		return approve(instance, projection, actor, comment, Map.of());
+	}
+
 	public WorkflowInstance approve(
 			WorkflowInstance instance,
 			WorkflowTask projection,
 			String actor,
-			String comment) {
+			String comment, Map<String, Object> runtimeVariables) {
 		org.flowable.task.api.Task engineTask = requireEngineTask(projection);
 		requireAssignee(engineTask, actor);
 		if (comment != null && !comment.isBlank()) {
 			taskService.addComment(engineTask.getId(), instance.getEngineInstanceId(), comment.trim());
 		}
-		taskService.complete(engineTask.getId(), Map.of("approved", true));
+		var variables = new java.util.HashMap<>(runtimeVariables);
+		variables.put("approved", true);
+		taskService.complete(engineTask.getId(), variables);
 		projection.setStatus("APPROVED");
 		projection.setComment(comment);
 		projection.setCompletedAt(LocalDateTime.now());
@@ -506,8 +512,18 @@ public class FlowableRuntimeCoordinator {
 	}
 
 	private String scopedAssignee(WorkflowNode node, WorkflowInstance instance, String user) {
+		if (!delegationEnabled(node)) return user;
 		String effective = effectiveAssignee(user, instance.getDefinitionId());
 		return assigneeResolver.eligibleReviewer(node, instance, effective) ? effective : user;
+	}
+
+	private boolean delegationEnabled(WorkflowNode node) {
+		try {
+			return json.readTree(node.getPropertiesJson() == null ? "{}" : node.getPropertiesJson())
+					.path("allowDelegation").asBoolean(true);
+		} catch (Exception ignored) {
+			return true;
+		}
 	}
 
 	private boolean requiresCandidateClaim(WorkflowNode node) {

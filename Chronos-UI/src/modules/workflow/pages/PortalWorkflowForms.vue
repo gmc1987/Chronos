@@ -3,7 +3,9 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <div v-loading="loading" class="detail-grid" v-if="bundle">
       <main><el-card shadow="never" class="summary"><div><small>业务编号</small><strong>{{ bundle.instance?.businessKey }}</strong></div><div><small>发起人</small><strong>{{ bundle.instance?.initiator }}</strong></div><div><small>流程版本</small><strong>{{ versionInfo?.definitionVersion || bundle.flow?.version || '—' }}</strong></div><div><small>状态</small><el-tag :type="statusType(bundle.instance?.status)">{{ statusLabel(bundle.instance?.status) }}</el-tag></div></el-card>
-        <el-card v-for="form in bundle.forms||[]" :key="form.formId" shadow="never" class="form-card"><template #header><strong>{{ form.formName }}</strong><el-tag class="role">{{ form.role==='MAIN'?'主表单':'附加表单' }}</el-tag><el-tag v-if="form.formVersion" class="role" type="info">{{ form.formVersion }}</el-tag></template><DynamicForm v-model="values[form.formId]" :fields="form.fields" :business-id="route.params.id" @uploading-change="setUploading(form.formId, $event)" /><div v-if="editable(form)" class="actions"><el-button :disabled="hasUploads" @click="save(form,true)">保存草稿</el-button><el-button type="primary" :disabled="hasUploads" @click="save(form,false)">提交表单</el-button></div></el-card>
+        <el-card v-for="form in stocktakeReview ? [] : bundle.forms || []" :key="form.formId" shadow="never" class="form-card"><template #header><strong>{{ form.formName }}</strong><el-tag class="role">{{ form.role==='MAIN'?'主表单':'附加表单' }}</el-tag><el-tag v-if="form.formVersion" class="role" type="info">{{ form.formVersion }}</el-tag></template><DynamicForm v-model="values[form.formId]" :fields="form.fields" :business-id="route.params.id" @uploading-change="setUploading(form.formId, $event)" /><div v-if="editable(form)" class="actions"><el-button :disabled="hasUploads" @click="save(form,true)">保存草稿</el-button><el-button type="primary" :disabled="hasUploads" @click="save(form,false)">提交表单</el-button></div></el-card>
+        <AssetStocktakeReview v-if="stocktakeReview" :review-id="bundle.instance.businessKey" @ready="assetReviewReady = $event" />
+        <AssetWorkflowReview v-if="assetReview" :request-id="bundle.instance.businessKey" @ready="assetReviewReady = $event" />
         <el-card v-if="teachingPlanReview" shadow="never" class="form-card">
           <template #header><strong>本次教学计划版本</strong></template>
           <el-alert v-if="teachingPreviewError" :title="teachingPreviewError" type="error" :closable="false" />
@@ -39,16 +41,21 @@
           <el-empty v-else description="正在读取成绩更正单" />
         </el-card>
         <el-empty v-if="!(bundle.forms||[]).length && !gradeChangeReview" description="当前节点没有关联表单" />
-        <el-card v-if="bundle.currentTask" shadow="never" class="approval"><template #header><strong>{{ bundle.currentTask.taskKind==='STARTER_REWORK'?'修改后重新提交':'审批操作' }}</strong></template><el-input v-model="comment" type="textarea" :rows="3" placeholder="请输入处理意见" /><div class="actions"><el-button v-if="bundle.currentTask.taskKind==='STARTER_REWORK'&&canStart" type="primary" :disabled="hasUploads" @click="resubmit">重新提交</el-button><template v-else><el-button v-if="canReject&&bundle.operations?.reject!==false" type="danger" :disabled="hasUploads" @click="reject">拒绝</el-button><el-button v-if="canApprove&&bundle.operations?.approve!==false" type="primary" :disabled="hasUploads || (teachingPlanReview && !teachingPreview) || (gradeChangeReview && !gradeChangePreview)" @click="approve">同意</el-button></template></div></el-card>
+        <el-card v-if="bundle.currentTask" shadow="never" class="approval"><template #header><strong>{{ bundle.currentTask.taskKind==='STARTER_REWORK'?'修改后重新提交':'审批操作' }}</strong></template><el-input v-model="comment" type="textarea" :rows="3" placeholder="请输入处理意见" /><div class="actions"><el-button v-if="bundle.currentTask.taskKind==='STARTER_REWORK'&&canStart" type="primary" :disabled="hasUploads" @click="resubmit">重新提交</el-button><template v-else><el-button v-if="canReject&&bundle.operations?.reject!==false" type="danger" :disabled="hasUploads" @click="reject">拒绝</el-button><el-button v-if="canApprove&&bundle.operations?.approve!==false" type="primary" :disabled="hasUploads || ((assetReview || stocktakeReview) && !assetReviewReady) || (teachingPlanReview && !teachingPreview) || (gradeChangeReview && !gradeChangePreview)" @click="approve">同意</el-button></template></div></el-card>
       </main>
       <aside><el-card shadow="never"><template #header><strong>流程轨迹</strong></template><el-timeline><el-timeline-item v-for="item in bundle.history||[]" :key="item.id" :timestamp="item.completedAt||item.createTime" :type="historyType(item.status)"><strong>{{ item.nodeName }}</strong><p>{{ item.assignee }} · {{ taskStatus(item.status) }}</p><small v-if="item.comment">{{ item.comment }}</small></el-timeline-item></el-timeline><el-empty v-if="!(bundle.history||[]).length" description="暂无审批记录" /></el-card></aside>
     </div>
   </div>
 </template>
 <script setup>
+import AssetStocktakeReview from '../../facility/components/AssetStocktakeReview.vue'
+import AssetWorkflowReview from '../../facility/components/AssetWorkflowReview.vue'
 import { computed,onMounted,ref } from 'vue';import { useRoute,useRouter } from 'vue-router';import { ElMessage } from 'element-plus';import DynamicForm from '../components/DynamicForm.vue';import { getWorkflowRuntimeForms,getWorkflowInstanceVersion,getGradeChangeReview,saveWorkflowRuntimeForm,completeWorkflowTask,rejectWorkflowTask,resubmitWorkflowTask } from '../../../api/admin';import { teachingPlanVersions } from '../../education/api/teachingCenter';import { hasAdminPermission } from '../../../store/auth'
 const route=useRoute(),router=useRouter(),bundle=ref(null),values=ref({}),loading=ref(false),error=ref(''),comment=ref('')
 const versionInfo = ref(null)
+const assetReview = computed(() => bundle.value?.flow?.flowCode?.startsWith('FACILITY_ASSET_'))
+const stocktakeReview = computed(() => bundle.value?.flow?.flowCode === 'FACILITY_STOCKTAKE')
+const assetReviewReady = ref(false)
 const teachingPlanReview = ref(false), teachingPreview = ref(null), teachingPreviewError = ref('')
 const gradeChangeReview = ref(false), gradeChangePreview = ref(null), gradeChangePreviewError = ref('')
 const uploadingForms=ref(new Set()),hasUploads=computed(()=>uploadingForms.value.size>0)
@@ -106,7 +113,7 @@ const load = async () => {
     loading.value = false
   }
 }
-const editable=form=>bundle.value?.canEdit&&(form.fields||[]).some(f=>f.permission==='EDIT')
+const editable=form=>!assetReview.value&&bundle.value?.canEdit&&(form.fields||[]).some(f=>f.permission==='EDIT')
 const editableData=form=>Object.fromEntries((form.fields||[]).filter(f=>f.permission==='EDIT').map(f=>[f.fieldKey,values.value[form.formId]?.[f.fieldKey]]))
 const ensureUploaded=()=>{if(!hasUploads.value)return true;ElMessage.warning('请等待附件上传完成');return false}
 const save=async(form,draft)=>{if(!ensureUploaded())return;await saveWorkflowRuntimeForm(route.params.id,form.formId,{data:editableData(form),draft});ElMessage.success(draft?'草稿已保存':'表单已提交');await load()}

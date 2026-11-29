@@ -10,6 +10,7 @@ import com.gmc1987.chronos.mobile.core.common.UiKit;
 import com.gmc1987.chronos.mobile.core.network.HttpClient;
 import com.gmc1987.chronos.mobile.feature.workbench.MeetingsRepository;
 import com.gmc1987.chronos.mobile.feature.repair.RepairListScreen;
+import com.gmc1987.chronos.mobile.feature.stocktake.StocktakeListScreen;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -64,6 +65,10 @@ public final class NativeApplicationScreen {
                 modules("教学中心", NativeModules.teaching()).show(); break;
             case "TEACHER_PERSONNEL":
                 showTeacherPersonnel(); break;
+            case "FACILITY_ASSET_INTAKE":
+                new com.gmc1987.chronos.mobile.feature.assetintake.AssetIntakeScreen(activity, ui, async, host, http, back).show(); break;
+            case "FACILITY_STOCKTAKE":
+                new StocktakeListScreen(activity, ui, async, host, http, back).show(); break;
             case "FACILITY_REPAIR":
                 new RepairListScreen(activity, ui, async, host, http, back).show(); break;
             default:
@@ -135,6 +140,8 @@ public final class NativeApplicationScreen {
         values.put("knowledge", "KNOWLEDGE"); values.put("ai", "AI_CENTER");
         values.put("teaching-center", "TEACHING_CENTER");
         values.put("FACILITY_REPAIR", "FACILITY_REPAIR");
+        values.put("FACILITY_ASSET_INTAKE", "FACILITY_ASSET_INTAKE");
+        values.put("FACILITY_STOCKTAKE", "FACILITY_STOCKTAKE");
         return values.getOrDefault(code, code);
     }
 }

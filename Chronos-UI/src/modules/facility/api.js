@@ -25,7 +25,6 @@ export const issueMaterialRequest = id => http.post(`/admin/facility/material-re
 export const maintenanceLedger = params => http.get(`/admin/facility/ledger?${qs(params)}`)
 
 export const facilityAssets = organizationId => http.get(`/admin/facility/governance/assets?${qs({ organizationId })}`)
-export const facilityAssetByQr = (token, organizationId) => http.get(`/admin/facility/governance/assets/by-qr?${qs({ token, organizationId })}`)
 export const createFacilityAsset = payload => http.post('/admin/facility/governance/assets', payload)
 export const updateFacilityAsset = (id, payload) => http.put(`/admin/facility/governance/assets/${id}`, payload)
 export const preventivePlans = organizationId => http.get(`/admin/facility/governance/preventive-plans?${qs({ organizationId })}`)
@@ -53,4 +52,87 @@ const assetLifecycle = '/admin/facility/asset-lifecycle'
 export const assetLifecycleRequests = params => http.get(`${assetLifecycle}?${qs(params)}`)
 export const assetLifecycleDetail = id => http.get(`${assetLifecycle}/${id}`)
 export const submitAssetLifecycleRequest = payload => http.post(assetLifecycle, payload)
-export const decideAssetLifecycleRequest = (id, payload) => http.post(`${assetLifecycle}/${id}/decisions`, payload)
+export const previewAssetAcquisitionImport = (organizationId, file) => {
+  const body = new FormData()
+  body.append('organizationId', organizationId)
+  body.append('file', file)
+  return http.upload(`${assetLifecycle}/imports/preview`, body)
+}
+
+const governance = '/admin/facility/governance'
+export const facilityAssetPage = params => http.get(`${governance}/assets/page?${qs(params)}`)
+export const facilityAssetExport = params => http.download(`${governance}/assets/export?${qs(params)}`)
+export const changeFacilityAssetStatus = (organizationId, payload) =>
+  http.post(`${governance}/assets/batch-status?${qs({ organizationId })}`, payload)
+export const deleteFacilityAssets = (organizationId, ids) =>
+  http.post(`${governance}/assets/batch-delete?${qs({ organizationId })}`, { ids })
+export const printFacilityAssetCards = (organizationId, ids) =>
+  http.post(`${governance}/assets/print-cards?${qs({ organizationId })}`, { ids })
+export const preventivePlanPage = params => http.get(`${governance}/preventive-plans/page?${qs(params)}`)
+export const inventoryTransactionPage = params => http.get(`${governance}/inventory-transactions/page?${qs(params)}`)
+export const safetyIncidentPage = params => http.get(`${governance}/safety-incidents/page?${qs(params)}`)
+export const assetLifecyclePage = params => http.get(`${assetLifecycle}/page?${qs(params)}`)
+
+export const assetDirectoryOptions = params => http.get(`${governance}/assets/directory-options?${qs(params)}`)
+export const editAssetWithImage = (id, asset, image) => {
+  const body = new FormData()
+  body.append('asset', new Blob([JSON.stringify(asset)], { type: 'application/json' }))
+  body.append('image', image)
+  return http.upload(`${governance}/assets/${id}/edit`, body)
+}
+export const assetImagePath = (id, imageId) => `${governance}/assets/${id}/image?${qs({ imageId })}`
+export const acquisitionImagePath = (requestId, fileId) => `${assetLifecycle}/${requestId}/images/${fileId}`
+export const loadAssetImage = path => http.download(path)
+
+const adminStocktake = '/admin/facility/asset-stocktakes'
+const portalStocktake = '/portal/facility/asset-stocktakes'
+export const assetStocktakes = params => http.get(`${adminStocktake}?${qs(params)}`)
+export const publishAssetStocktake = payload => http.post(adminStocktake, payload)
+export const assetStocktakeGroups = (id, params) => http.get(`${adminStocktake}/${id}/groups?${qs(params)}`)
+export const assetStocktakeItems = (id, params) => http.get(`${adminStocktake}/groups/${id}/items?${qs(params)}`)
+export const stocktakeReview = id => http.get(`${portalStocktake}/reviews/${id}`)
+export const stocktakeReviewItems = (id, params) => http.get(`${portalStocktake}/reviews/${id}/items?${qs(params)}`)
+export const myStocktakeGroups = params => http.get(`${portalStocktake}/groups?${qs(params)}`)
+export const myStocktakeItems = (id, params) => http.get(`${portalStocktake}/groups/${id}/items?${qs(params)}`)
+export const stocktakeAction = (id, action, payload) => http.post(`${portalStocktake}/groups/${id}/${action}`, payload)
+export const myStocktakeGroup = id => http.get(`${portalStocktake}/groups/${id}`)
+
+const adminAssetMaintenance = '/admin/facility/asset-maintenance'
+const portalAssetMaintenance = '/portal/facility/asset-maintenance'
+const portalAssetIssues = '/portal/facility/asset-issues'
+const maintenanceRoot = management => management ? adminAssetMaintenance : portalAssetMaintenance
+export const assetMaintenanceOrders = (management, params) => http.get(`${maintenanceRoot(management)}?${qs(params)}`)
+export const createAssetMaintenance = payload => http.post(adminAssetMaintenance, payload)
+export const assetMaintenanceDetail = (management, id) => http.get(`${maintenanceRoot(management)}/${id}`)
+export const assetMaintenanceHistory = (management, id, params) => http.get(`${maintenanceRoot(management)}/${id}/history?${qs(params)}`)
+export const assetMaintenancePhoto = (management, id, fileId) => `${maintenanceRoot(management)}/${id}/photos/${fileId}`
+export const assetMaintenanceAction = (management, id, action, payload) => http.post(`${maintenanceRoot(management)}/${id}/${action}`, payload)
+export function submitAssetMaintenancePhoto(id, note, photo) {
+  const body = new FormData()
+  body.append('note', note)
+  body.append('photo', photo)
+  return http.upload(`${portalAssetMaintenance}/${id}/finish`, body)
+}
+export const assetIssueAction = (id, action) => http.post(`/admin/facility/asset-lifecycle/${id}/${action}`)
+export const myAssetIssues = params => http.get(`${portalAssetIssues}?${qs(params)}`)
+export const receiveAssetIssue = id => http.post(`${portalAssetIssues}/${id}/receipt`)
+
+const assetDifferenceRoot = '/admin/facility/asset-stocktake-differences'
+export const assetStocktakeDifferences = params => http.get(`${assetDifferenceRoot}?${qs(params)}`)
+export const assetStocktakeDifference = id => http.get(`${assetDifferenceRoot}/${id}`)
+export const assetDifferenceHistory = (id, params) => http.get(`${assetDifferenceRoot}/${id}/history?${qs(params)}`)
+export const assetDifferenceAction = (id, action, payload) => http.post(`${assetDifferenceRoot}/${id}/${action}`, payload)
+
+export const assetStatistics = params => http.get(`/admin/facility/asset-statistics?${qs(params)}`)
+export const exportAssetStatistics = params => http.download(`/admin/facility/asset-statistics/export?${qs(params)}`)
+export const analyzeAssets = payload => http.post('/admin/facility/asset-statistics/analyze', payload)
+export const listAssetAnalysisPage = payload => http.post('/admin/facility/asset-statistics/analyze/page', payload)
+export const drillAssetStatistics = payload => http.post('/admin/facility/asset-statistics/drill', payload)
+export const listAssetStatisticsDetails = payload => http.post('/admin/facility/asset-statistics/drill/details', payload)
+
+export function submitMobileAssetIntake(fields, photo) {
+  const body = new FormData()
+  Object.entries(fields).forEach(([key, value]) => body.append(key, value))
+  body.append('file', photo)
+  return http.upload('/portal/facility/asset-intake', body)
+}

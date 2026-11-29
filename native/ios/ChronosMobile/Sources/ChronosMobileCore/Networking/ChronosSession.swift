@@ -138,25 +138,32 @@ public actor ChronosSession {
         businessType: String,
         businessId: String? = nil
     ) async throws -> JSONValue {
-        let boundary = "ChronosBoundary-\(UUID().uuidString)"
-        var body = Data()
-        func append(_ value: String) {
-            body.append(Data(value.utf8))
-        }
-        append("--\(boundary)\r\n")
-        append("Content-Disposition: form-data; name=\"file\"; filename=\"\(name.replacingOccurrences(of: "\"", with: ""))\"\r\n")
-        append("Content-Type: \(mimeType)\r\n\r\n")
-        body.append(data)
-        append("\r\n--\(boundary)--\r\n")
-
         var components = URLComponents()
         components.path = "/files"
         components.queryItems = [URLQueryItem(name: "businessType", value: businessType)]
         if let businessId, !businessId.isEmpty {
             components.queryItems?.append(URLQueryItem(name: "businessId", value: businessId))
         }
+        return try await uploadMultipart(components.string ?? "/files", data: data, name: name, mimeType: mimeType)
+    }
+
+    public func uploadMultipart(_ path: String, data: Data, name: String, mimeType: String,
+                                fields: [String: String] = [:]) async throws -> JSONValue {
+        let boundary = "ChronosBoundary-\(UUID().uuidString)"
+        var body = Data()
+        func append(_ value: String) {
+            body.append(Data(value.utf8))
+        }
+        for (field, value) in fields.sorted(by: { $0.key < $1.key }) {
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"\r\n\r\n\(value)\r\n")
+        }
+        append("--\(boundary)\r\n")
+        append("Content-Disposition: form-data; name=\"file\"; filename=\"\(name.replacingOccurrences(of: "\"", with: ""))\"\r\n")
+        append("Content-Type: \(mimeType)\r\n\r\n")
+        body.append(data)
+        append("\r\n--\(boundary)--\r\n")
         let response = try await requestData(
-            path: components.string ?? "/files",
+            path: path,
             method: "POST",
             bodyData: body,
             authenticated: true,

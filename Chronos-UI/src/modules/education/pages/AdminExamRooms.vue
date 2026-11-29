@@ -257,7 +257,7 @@ watch(organizationId, id => {
       ])
       : await Promise.all([
       listAcademicTerms({ organizationId: id }),
-      listClassrooms({ organizationId: id }),
+      listClassrooms({ organizationId: id, usage: 'EXAM' }),
       listEducationSubjects(),
       listAdministrativeClasses({ campusId: id }),
     ])

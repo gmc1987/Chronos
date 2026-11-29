@@ -1,0 +1,23 @@
+<view class="intake">
+  <view wx:if="{{requestId}}" class="card">已提交入库审核。审核通过后生成资产卡片。</view>
+  <view wx:else class="card">
+    <picker range="{{organizations}}" range-key="organizationName" bindchange="pickOrg" disabled="{{busy}}"><view class="field">{{organizations[org].organizationName || '选择所属机构'}}</view></picker>
+    <input class="field" placeholder="资产名称" maxlength="180" data-field="name" bindinput="input" disabled="{{busy}}" />
+    <picker range="{{categories}}" range-key="dictName" data-field="category" bindchange="select" disabled="{{busy}}"><view class="field">{{categories[category].dictName || '选择资产类型'}}</view></picker>
+    <picker range="{{sources}}" range-key="dictName" data-field="source" bindchange="select" disabled="{{busy}}"><view class="field">{{sources[source].dictName || '选择资产来源'}}</view></picker>
+    <view class="field">{{venue ? venue.name : '选择存放场地'}}</view>
+    <input class="field" placeholder="搜索场地" value="{{keyword}}" data-field="keyword" bindinput="input" bindconfirm="search" disabled="{{busy || org < 0}}" />
+    <button size="mini" bindtap="search" disabled="{{busy || org < 0}}">查询场地</button>
+    <button wx:for="{{venues}}" wx:key="id" size="mini" data-index="{{index}}" bindtap="pickVenue" disabled="{{busy}}">{{item.name}}</button>
+    <view wx:if="{{pages > 1}}" class="paging">
+      <button size="mini" data-delta="-1" bindtap="move" disabled="{{busy || page === 0}}">上一页</button>
+      <text>{{page + 1}} / {{pages}}</text>
+      <button size="mini" data-delta="1" bindtap="move" disabled="{{busy || page + 1 >= pages}}">下一页</button>
+    </view>
+    <input class="field" type="number" maxlength="2" value="{{quantity}}" placeholder="资产数量" data-field="quantity" bindinput="input" disabled="{{busy}}" />
+    <textarea class="field" placeholder="填写入库说明" maxlength="2000" data-field="reason" bindinput="input" disabled="{{busy}}" />
+    <button bindtap="capture" disabled="{{busy}}">拍摄或选择资产照片</button>
+    <image wx:if="{{photo}}" src="{{photo}}" mode="aspectFit" />
+    <button type="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="submit">提交入库审核</button>
+  </view>
+</view>

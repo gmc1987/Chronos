@@ -335,25 +335,13 @@ public class IamProductionBootstrapConfig {
         permissions.saveAllAndFlush(classifiedPermissions);
         Map<String,Permission> permissionsById = classifiedPermissions.stream()
                 .collect(Collectors.toMap(Permission::getId, permission -> permission));
-        Set<String> workflowPermissionIds = classifiedPermissions.stream()
-                .filter(permission -> "WORKFLOW".equals(permission.getPermissionType()))
-                .map(Permission::getId).collect(Collectors.toSet());
         var currentMenuRelations = legacyRelations.findAll();
         legacyRelations.deleteAll(currentMenuRelations.stream().filter(relation -> {
             Permission permission = permissionsById.get(relation.getPermissionId());
             return permission == null || "WORKFLOW".equals(permission.getPermissionType())
                     || permission.getMenuId() == null || !permission.getMenuId().equals(relation.getMenuId());
         }).toList());
-        Set<String> normalizedRelations = currentMenuRelations.stream().map(relation -> relation.getRoleId()+":"+relation.getMenuId()+":"+relation.getPermissionId()).collect(Collectors.toSet());
-        var menuBoundRolePermissions = rolePermissions.findAll().stream().filter(relation -> {
-            Permission permission = permissionsById.get(relation.getPermissionId());
-            return permission != null && "MENU_ACTION".equals(permission.getPermissionType()) && permission.getMenuId() != null;
-        }).toList();
-        legacyRelations.saveAll(menuBoundRolePermissions.stream().map(relation -> {
-            Permission permission = permissionsById.get(relation.getPermissionId());
-            return new RoleMenuPermission(relation.getRoleId(), permission.getMenuId(), relation.getPermissionId());
-        }).filter(relation -> !normalizedRelations.contains(relation.getRoleId()+":"+relation.getMenuId()+":"+relation.getPermissionId())).toList());
-        rolePermissions.deleteAll(menuBoundRolePermissions);
+        // 直接授权用于 API 校验。启动时保留它的存储方式，避免把门户读取等能力变成后台菜单。
 
         // 超级管理员必须能够完成首次部署后的平台初始化。参考菜单和行业权限由
         // Flyway 在 ApplicationRunner 之前写入，因此这里统一授予全部有效定义，

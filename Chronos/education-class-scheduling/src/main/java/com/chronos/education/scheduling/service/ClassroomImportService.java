@@ -27,7 +27,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ClassroomImportService {
 	private static final List<String> HEADERS = List.of("教学楼编码*", "教学楼名称*", "楼层*", "房间号*",
-			"教室编码*", "教室名称*", "容量*", "教室类型", "设备编码");
+			"教室编码*", "教室名称*", "容量*", "教室类型", "设备编码", "开放排课", "开放考试");
+	private static final int LEGACY_COLUMNS = 9;
 	private final ClassroomManagementService management;
 	private final ClassroomRepository rooms;
 
@@ -37,14 +38,14 @@ public class ClassroomImportService {
 
 	public byte[] template() throws IOException {
 		try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
-			var sheet = workbook.createSheet("教室");
+			var sheet = workbook.createSheet("场地");
 			var header = sheet.createRow(0);
 			for (int index = 0; index < HEADERS.size(); index++) {
 				header.createCell(index).setCellValue(HEADERS.get(index));
 				sheet.setColumnWidth(index, 20 * 256);
 			}
 			workbook.createSheet("填写说明").createRow(0).createCell(0)
-					.setCellValue("选定校区后导入。缺失楼栋和楼层自动创建，教室仅新增。教室编码全局唯一，房间号同楼层唯一。");
+					.setCellValue("选定校区后导入。缺失楼栋和楼层自动创建，场地仅新增。开放排课与考试可填是或否，留空按场地类型默认启用。");
 			workbook.write(output);
 			return output.toByteArray();
 		}
@@ -85,8 +86,10 @@ public class ClassroomImportService {
 			if (sheet.getLastRowNum() > 5000) throw new IllegalArgumentException("单次最多导入 5000 行");
 			for (int col = 0; col < HEADERS.size(); col++) {
 				var header = sheet.getRow(0);
-				if (header == null || !HEADERS.get(col).equals(formatter.formatCellValue(header.getCell(col)).strip())) {
-					throw new IllegalArgumentException("表头不匹配，请使用教室导入模板");
+				String label = header == null ? "" : formatter.formatCellValue(header.getCell(col)).strip();
+				if (col >= LEGACY_COLUMNS && label.isEmpty()) continue;
+				if (!HEADERS.get(col).equals(label)) {
+					throw new IllegalArgumentException("表头不匹配，请使用场地导入模板");
 				}
 			}
 			for (int index = 1; index <= sheet.getLastRowNum(); index++) {
@@ -144,7 +147,18 @@ public class ClassroomImportService {
 		room.setCapacity(capacity);
 		if (!values.get(7).isBlank()) room.setRoomType(required(values.get(7), "教室类型", 32));
 		if (!values.get(8).isBlank()) room.setEquipmentCodes(required(values.get(8), "设备编码", 1000));
+		room.setSchedulingEnabled(usageFlag(values.get(9), "开放排课"));
+		room.setExamEnabled(usageFlag(values.get(10), "开放考试"));
 		return new ImportRow(new Position(buildingCode, floor), buildingName, room);
+	}
+
+	private static Boolean usageFlag(String value, String label) {
+		return switch (value) {
+			case "" -> null;
+			case "是" -> true;
+			case "否" -> false;
+			default -> throw new IllegalArgumentException(label + "请填写是或否");
+		};
 	}
 
 	private static int integer(String value, String label) {

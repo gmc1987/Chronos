@@ -1,16 +1,19 @@
 package com.chronos.facility.service;
 
+import com.chronos.Idao.IDictRepository;
 import com.chronos.facility.dao.FacilityAssetRepository;
 import com.chronos.facility.dao.FacilitySafetyIncidentRepository;
 import com.chronos.facility.dao.InventoryTransactionRepository;
 import com.chronos.facility.dao.MaintenanceMaterialRepository;
 import com.chronos.facility.dao.PreventiveMaintenancePlanRepository;
 import com.chronos.facility.model.FacilityAsset;
+import com.chronos.facility.model.FacilityAssetDetails;
 import com.chronos.facility.model.FacilitySafetyIncident;
 import com.chronos.facility.model.InventoryTransaction;
 import com.chronos.facility.model.MaintenanceMaterial;
 import com.chronos.facility.model.PreventiveMaintenancePlan;
 import com.chronos.service.iService.IAuditLogService;
+import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -25,12 +28,17 @@ import org.springframework.transaction.annotation.Transactional;
 /** 资产、预防性保养、库存流水与后勤安全事件的生产状态机。 */
 @Service
 public class FacilityAssetGovernanceService {
+	private static final Set<String> ASSET_STATES = Set.of("IN_SERVICE", "OUT_OF_SERVICE", "UNDER_REPAIR", "RETIRED");
+
 	private final FacilityAssetRepository assets;
 	private final PreventiveMaintenancePlanRepository plans;
 	private final InventoryTransactionRepository transactions;
 	private final FacilitySafetyIncidentRepository incidents;
 	private final MaintenanceMaterialRepository materials;
 	private final IAuditLogService audit;
+	private final IDictRepository dictionaries;
+	private final Validator validator;
+	private final FacilityAssetOwnershipService locations;
 
 	public FacilityAssetGovernanceService(
 			FacilityAssetRepository assets,
@@ -38,13 +46,16 @@ public class FacilityAssetGovernanceService {
 			InventoryTransactionRepository transactions,
 			FacilitySafetyIncidentRepository incidents,
 			MaintenanceMaterialRepository materials,
-			IAuditLogService audit) {
+			IAuditLogService audit, IDictRepository dictionaries, Validator validator, FacilityAssetOwnershipService locations) {
 		this.assets = assets;
 		this.plans = plans;
 		this.transactions = transactions;
 		this.incidents = incidents;
 		this.materials = materials;
 		this.audit = audit;
+		this.dictionaries = dictionaries;
+		this.validator = validator;
+		this.locations = locations;
 	}
 
 	@Transactional(readOnly = true)
@@ -85,24 +96,88 @@ public class FacilityAssetGovernanceService {
 		require(command != null, "资产信息不能为空");
 		FacilityAsset value = id == null ? new FacilityAsset() : assets.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("资产不存在"));
-		if (id == null && assets.findByAssetCode(text(command.assetCode(), "资产编码不能为空")).isPresent()) {
+		if (id != null && command.rowVersion() != null && !command.rowVersion().equals(value.getRowVersion())) {
+			throw new IllegalStateException("资产已被修改，请刷新后再编辑");
+		}
+		if (assets.assetCodeReserved(text(command.assetCode(), "资产编码不能为空"), id)) {
 			throw new IllegalStateException("资产编码已存在");
 		}
 		value.setAssetCode(text(command.assetCode(), "资产编码不能为空"));
 		value.setAssetName(text(command.assetName(), "资产名称不能为空"));
-		value.setCategory(text(command.category(), "资产分类不能为空"));
+		AssetCommand normalized = normalizeAsset(command, id == null ? null : value);
+		value.setCategory(normalized.category());
 		value.setSerialNumber(trim(command.serialNumber()));
 		String organizationId = trim(command.organizationId());
 		if (id == null && organizationId == null) throw new IllegalArgumentException("资产所属机构不能为空");
 		if (id == null) value.setOrganizationId(organizationId);
-		value.setLocation(text(command.location(), "资产位置不能为空"));
+		var details = normalized.details() == null ? value.getDetails() : normalized.details();
+		var previous = value.getDetails();
+		if (id != null && previous != null && details != null && details.getVenueId() == null) {
+			details.setVenueId(previous.getVenueId());
+			if (details.getLocationRemark() == null) {
+				details.setLocationRemark(previous.getLocationRemark());
+			}
+		}
+		String previousVenue = previous == null ? null : previous.getVenueId();
+		String location = resolveLocation(value.getOrganizationId(), command.location(), details, previousVenue);
+		value.setLocation(location);
 		value.setPurchaseDate(command.purchaseDate());
 		value.setWarrantyExpiry(command.warrantyExpiry());
-		value.setStatus(enumValue(command.status(), Set.of("IN_SERVICE", "OUT_OF_SERVICE", "UNDER_REPAIR", "RETIRED"), "IN_SERVICE", "资产状态无效"));
+		value.setStatus(normalized.status());
+		value.setSource(normalized.source());
+		if (details != null) value.setDetails(details);
 		if (value.getQrToken() == null) {
 			value.setQrToken(UUID.randomUUID().toString().replace("-", ""));
 		}
 		return assets.save(value);
+	}
+
+	String resolveLocation(String organization, String legacyLocation, FacilityAssetDetails details, String previousVenue) {
+		if (details != null && trim(details.getVenueId()) != null) {
+			String id = details.getVenueId().strip();
+			var option = locations.venue(organization, id, !id.equals(previousVenue))
+					.orElseThrow(() -> new IllegalArgumentException("所选场地未启用或不属于当前机构"));
+			details.setVenueId(option.id());
+			return option.name();
+		}
+		if (details != null) details.setVenueId(null);
+		String location = text(legacyLocation, "请选择存放场地或提供原存放地点");
+		require(location.length() <= 600, "存放地点过长");
+		return location;
+	}
+
+	AssetCommand normalizeAsset(AssetCommand command, FacilityAsset current) {
+		if (command.details() != null && !validator.validate(command.details()).isEmpty()) {
+			throw new IllegalArgumentException("请检查资产档案字段长度、金额和年限");
+		}
+		String status = dictValue("FACILITY_ASSET_STATUS", command.status(),
+				current == null ? "IN_SERVICE" : current.getStatus(), "资产状态");
+		// Keep lifecycle transitions in sync with the database state constraint.
+		require(ASSET_STATES.contains(status), "资产状态不受当前业务流程支持");
+		return new AssetCommand(command.assetCode(), command.assetName(),
+				dictValue("FACILITY_ASSET_TYPE", command.category(), current == null ? null : current.getCategory(), "资产类型"),
+				command.serialNumber(), command.organizationId(), command.location(), command.purchaseDate(),
+				command.warrantyExpiry(), status,
+				dictValue("FACILITY_ASSET_SOURCE", command.source(), current == null ? "UNKNOWN" : current.getSource(), "资产来源"),
+				command.details());
+	}
+
+	String validateAssetStatus(String input) {
+		String status = dictValue("FACILITY_ASSET_STATUS", input, null, "资产状态");
+		require(ASSET_STATES.contains(status), "资产状态不受当前业务流程支持");
+		return status;
+	}
+
+	private String dictValue(String dictCode, String value, String fallback, String label) {
+		String code = value == null || value.isBlank() ? fallback : value.trim();
+		if (code == null || !code.matches("[A-Z][A-Z0-9_]{0,63}")) {
+			throw new IllegalArgumentException("请选择有效的" + label);
+		}
+		if (dictionaries.findByDictCode(dictCode).stream().noneMatch(item -> item.getParentId() != null
+				&& Integer.valueOf(1).equals(item.getStatus()) && code.equals(item.getDictValue()))) {
+			throw new IllegalArgumentException(label + "字典值不存在或已停用");
+		}
+		return code;
 	}
 
 	@Transactional(readOnly = true)
@@ -118,7 +193,7 @@ public class FacilityAssetGovernanceService {
 
 	@Transactional
 	public PreventiveMaintenancePlan createPlan(PlanCommand command) {
-		FacilityAsset asset = assets.findById(command.assetId())
+		FacilityAsset asset = assets.findActiveForUpdate(command.assetId())
 				.orElseThrow(() -> new IllegalArgumentException("资产不存在"));
 		if (command.intervalDays() == null || command.intervalDays() < 1) {
 			throw new IllegalArgumentException("保养周期必须大于零");
@@ -215,10 +290,17 @@ public class FacilityAssetGovernanceService {
 	@Transactional
 	public FacilitySafetyIncident reportIncident(IncidentCommand command, String actor) {
 		String severity = enumValue(command.severity(), Set.of("LOW", "MEDIUM", "HIGH", "CRITICAL"), null, "安全事件等级无效");
+		String assetId = trim(command.assetId());
+		if (assetId != null) {
+			var asset = assets.findActiveForUpdate(assetId).orElseThrow(() -> new IllegalArgumentException("资产不存在或已删除"));
+			if (!java.util.Objects.equals(command.organizationId(), asset.getOrganizationId())) {
+				throw new AccessDeniedException("资产不属于当前机构");
+			}
+		}
 		FacilitySafetyIncident value = new FacilitySafetyIncident();
 		value.setOrganizationId(command.organizationId());
 		value.setRepairOrderId(trim(command.repairOrderId()));
-		value.setAssetId(trim(command.assetId()));
+		value.setAssetId(assetId);
 		value.setOccurredAt(command.occurredAt() == null ? LocalDateTime.now() : command.occurredAt());
 		value.setSeverity(severity);
 		value.setDescription(text(command.description(), "安全事件描述不能为空"));
@@ -264,7 +346,16 @@ public class FacilityAssetGovernanceService {
 	}
 
 	public record AssetCommand(String assetCode, String assetName, String category, String serialNumber,
-			String organizationId, String location, LocalDate purchaseDate, LocalDate warrantyExpiry, String status) {
+			String organizationId, String location, LocalDate purchaseDate, LocalDate warrantyExpiry, String status,
+			String source, FacilityAssetDetails details, Long rowVersion) {
+		public AssetCommand(String assetCode, String assetName, String category, String serialNumber, String organizationId,
+				String location, LocalDate purchaseDate, LocalDate warrantyExpiry, String status, String source, FacilityAssetDetails details) {
+			this(assetCode, assetName, category, serialNumber, organizationId, location, purchaseDate, warrantyExpiry, status, source, details, null);
+		}
+		public AssetCommand(String assetCode, String assetName, String category, String serialNumber, String organizationId,
+				String location, LocalDate purchaseDate, LocalDate warrantyExpiry, String status) {
+			this(assetCode, assetName, category, serialNumber, organizationId, location, purchaseDate, warrantyExpiry, status, null, null);
+		}
 	}
 	public record PlanCommand(String assetId, String planName, Integer intervalDays, LocalDate nextDueDate,
 			String assignedUsername, String checklist) {

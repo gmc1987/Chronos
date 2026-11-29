@@ -31,10 +31,11 @@ struct QRCodeScannerView: View {
     }
 }
 
-private struct QRCodeScannerController: UIViewControllerRepresentable {
+struct QRCodeScannerController: UIViewControllerRepresentable {
+    var continuous = false
     let onCode: (String) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+    func makeCoordinator() -> Coordinator { Coordinator(continuous: continuous, onCode: onCode) }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let controller = DataScannerViewController(
@@ -60,8 +61,12 @@ private struct QRCodeScannerController: UIViewControllerRepresentable {
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onCode: (String) -> Void
         private var delivered = false
+        private let continuous: Bool
 
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+        init(continuous: Bool, onCode: @escaping (String) -> Void) {
+            self.continuous = continuous
+            self.onCode = onCode
+        }
 
         func dataScanner(
             _ dataScanner: DataScannerViewController,
@@ -73,7 +78,7 @@ private struct QRCodeScannerController: UIViewControllerRepresentable {
                 if case .barcode(let value) = item,
                    let content = value.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !content.isEmpty {
-                    delivered = true
+                    delivered = !continuous
                     onCode(content)
                     return
                 }

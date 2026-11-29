@@ -10,6 +10,8 @@ import com.chronos.service.iService.IAuditLogService;
 import com.chronos.workflow.ai.WorkflowAiProvider;
 import com.chronos.workflow.executor.WorkflowExecutorRegistry;
 import com.chronos.workflow.event.WorkflowCompletedEvent;
+import com.chronos.workflow.event.WorkflowTaskApprovalEvent;
+import com.chronos.workflow.event.WorkflowClosedEvent;
 import com.chronos.workflow.event.WorkflowStartedEvent;
 import com.chronos.workflow.event.WorkflowRejectedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -857,7 +859,7 @@ public class WorkflowService {
 		WorkflowDefinition definition = requireDefinition(instance.getDefinitionId());
 		requireTaskAccess(instance, definition, actor);
 		List<WorkflowTask> history = tasks.findByInstanceIdOrderByCreateTimeAsc(instanceId);
-		boolean finished = Set.of("COMPLETED", "REJECTED", "WITHDRAWN", "CANCELLED")
+		boolean finished = Set.of("COMPLETED", "REJECTED", "WITHDRAWN", "CANCELLED", "TERMINATED")
 				.contains(instance.getStatus());
 		String displayNodeKey = instance.getCurrentNodeKey();
 		if ((displayNodeKey == null || displayNodeKey.isBlank()) && finished) {
@@ -1151,7 +1153,10 @@ public class WorkflowService {
 		requireOperation(node, "approve");
 		validateCurrentNodeRequiredForms(i, node);
 		if (flowableRuntime.isFlowable(i)) {
-			WorkflowInstance result = flowableRuntime.approve(i, task, actor, comment);
+			var variables = new HashMap<String, Object>();
+			eventPublisher.publishEvent(new WorkflowTaskApprovalEvent(i.getId(), requireDefinition(i.getDefinitionId()).getFlowCode(),
+					task.getNodeKey(), actor, comment, variables));
+			WorkflowInstance result = flowableRuntime.approve(i, task, actor, comment, variables);
 			audit.log(actor, "WORKFLOW_TASK_APPROVE", "taskId=" + taskId + ", engine=FLOWABLE");
 			publishCompletion(result, actor);
 			return result;
@@ -1540,6 +1545,8 @@ public class WorkflowService {
 		instance.setStatus("WITHDRAWN");
 		instance.setFinishedAt(LocalDateTime.now());
 		audit.log(actor, "WORKFLOW_INSTANCE_WITHDRAW", "instanceId=" + instanceId);
+		eventPublisher.publishEvent(new WorkflowClosedEvent(instance.getId(),
+				requireDefinition(instance.getDefinitionId()).getFlowCode(), instance.getStatus()));
 		return instances.save(instance);
 	}
 
@@ -1549,6 +1556,22 @@ public class WorkflowService {
 				.orElseThrow(() -> new IllegalArgumentException("流程实例不存在"));
 		if (!security.canManageInstance(actor, instanceId))
 			throw new AccessDeniedException("无权终止该流程实例");
+		return terminateRunning(instance, reason, actor);
+	}
+
+	/** Only the owning business module calls this for its discontinued requests. */
+	@Transactional
+	public void terminateDiscontinuedBusiness(String id, String businessKey, Set<String> flowCodes, String reason) {
+		WorkflowInstance instance = instances.findLockedById(id).orElseThrow();
+		if (!businessKey.equals(instance.getBusinessKey())
+				|| !flowCodes.contains(requireDefinition(instance.getDefinitionId()).getFlowCode())) {
+			throw new IllegalArgumentException("终止目标与原业务申请不一致");
+		}
+		if ("RUNNING".equals(instance.getStatus())) terminateRunning(instance, reason, "SYSTEM");
+	}
+
+	private WorkflowInstance terminateRunning(WorkflowInstance instance, String reason, String actor) {
+		String instanceId = instance.getId();
 		if (!"RUNNING".equals(instance.getStatus()))
 			throw new IllegalArgumentException("仅运行中的流程可以终止");
 		if (flowableRuntime.isFlowable(instance)) {
@@ -1559,6 +1582,8 @@ public class WorkflowService {
 		instance.setFinishedAt(LocalDateTime.now());
 		audit.log(actor, "WORKFLOW_INSTANCE_TERMINATE",
 				"instanceId=" + instanceId + ", reason=" + (reason == null ? "" : reason));
+		eventPublisher.publishEvent(new WorkflowClosedEvent(instance.getId(),
+				requireDefinition(instance.getDefinitionId()).getFlowCode(), instance.getStatus()));
 		return instances.save(instance);
 	}
 

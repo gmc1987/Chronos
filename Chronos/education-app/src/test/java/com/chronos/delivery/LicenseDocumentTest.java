@@ -79,11 +79,10 @@ class LicenseDocumentTest {
 		var meeting = service.sign(instance, 3, List.copyOf(DeliveryCatalog.resolve(List.of("CAMPUS_MEETINGS"))),
 				"release", privatePath);
 		assertThat(service.verify(meeting.document(), instance, keys).modules()).containsExactly("CAMPUS_MEETINGS");
-		assertThatThrownBy(() -> DeliveryCatalog.resolve(List.of("ASSET_MANAGEMENT")))
-				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("暂不可签发");
-		var pending = service.sign(instance, 4, List.of("ASSET_MANAGEMENT"), "release", privatePath);
-		assertThatThrownBy(() -> service.verify(pending.document(), instance, keys))
-				.isInstanceOf(IllegalArgumentException.class);
+		var assetModules = List.copyOf(DeliveryCatalog.resolve(List.of("ASSET_MANAGEMENT")));
+		assertThat(assetModules).containsExactly("ASSET_MANAGEMENT");
+		var asset = service.sign(instance, 4, assetModules, "release", privatePath);
+		assertThat(service.verify(asset.document(), instance, keys).modules()).containsExactly("ASSET_MANAGEMENT");
 		assertThatThrownBy(() -> service.verify(signed.document(), UUID.randomUUID(), keys))
 				.isInstanceOf(IllegalArgumentException.class);
 		var envelope = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(signed.document());

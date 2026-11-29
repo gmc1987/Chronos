@@ -48,7 +48,8 @@ final class DeliveryCatalog {
 							"facility:ledger:view", "facility:material-request:view"),
 					Set.of("facility:repair:manage", "facility:technician:manage", "facility:material:manage", "facility:material-request:manage")),
 			new Product("FACILITY_GOVERNANCE", "现有资产与保养", List.of("FACILITY_REPAIR"),
-					List.of("/admin/facility/governance"), List.of("/admin/facility/assets"),
+					List.of("/admin/facility/governance"), List.of("/admin/facility/assets", "/admin/assets/registry", "/admin/assets/maintenance",
+							"/admin/assets/inventory", "/admin/assets/incidents"),
 					Set.of("facility:asset:view"), Set.of("facility:asset:manage", "facility:safety:manage")),
 			new Product("CAMPUS_MEETINGS", "校园会议", List.of(),
 					List.of("/admin/education/meetings", "/admin/education/meeting/rooms",
@@ -315,19 +316,23 @@ final class DeliveryCatalog {
 					List.of("/portal/collaboration/files"),
 					Set.of("education:shared-document:read"),
 					Set.of("education:shared-document:write")),
-			planned("ASSET_MANAGEMENT", "资产管理", "资产入库、调拨、报废和设计需求审批已建立。补齐定时盘点、移动扫码复核、仅本资产维保工单和单售授权验收。",
-					"""
-					/admin/facility/governance/assets /admin/facility/governance/preventive-plans /admin/facility/asset-lifecycle
-					""",
-					"""
-					/admin/facility/assets
-					""",
-					"""
-					facility:asset:view
-					""",
-					"""
-					facility:asset:manage facility:asset-lifecycle:review
+			new Product("ASSET_MANAGEMENT", "资产管理", List.of(),
+					entries("""
+					/admin/facility/governance/assets /admin/facility/governance/preventive-plans
+					/admin/facility/asset-lifecycle /admin/facility/asset-stocktakes /admin/facility/asset-stocktake-differences
+					/admin/facility/asset-statistics /admin/facility/asset-maintenance /portal/facility/asset-stocktakes
+					/portal/facility/asset-maintenance /portal/facility/asset-issues /portal/facility/asset-intake
+					/admin/education/classroom-management /admin/iam/organization-units /admin/iam/positions /admin/iam/job-levels
+					/admin/iam/job-titles /admin/iam/employees /admin/iam/assignments /admin/iam/number-rules /admin/iam/import
+					GET:/portal/bootstrap GET:/portal/applications GET:/portal/context
 					"""),
+					entries("""
+					/admin/assets/registry /admin/assets/requests /admin/assets/stocktakes /admin/assets/stocktake-differences
+					/admin/assets/statistics /admin/assets/maintenance /admin/education/classroom-management /admin/directory
+					/portal/apps /portal/tasks /portal/facility/asset-stocktakes /portal/facility/asset-work /portal/facility/asset-intake
+					"""),
+					Set.of("facility:asset:view","workflow:instance:view"),
+					Set.of("facility:asset:manage","education:resource:venue:view","education:resource:venue:manage")),
 			new Product("AI_KNOWLEDGE", "AI 知识库", List.of(),
 					entries("""
 					/admin/knowledge-bases /admin/knowledge-documents /admin/knowledge-search /admin/knowledge-index-tasks
@@ -360,12 +365,6 @@ final class DeliveryCatalog {
 					integration:connector:manage integration:connector:test integration:job:manage integration:job:run
 					integration:dry-run integration:mapping:manage integration:reconcile integration:dead-letter:replay
 					"""))));
-
-	private static Product planned(String code, String name, String reason, String endpoints, String menus,
-			String readPermissions, String writePermissions) {
-		return new Product(code, name, List.of(), entries(endpoints), entries(menus),
-				Set.copyOf(entries(readPermissions)), Set.copyOf(entries(writePermissions)), reason);
-	}
 
 	private static List<String> entries(String values) {
 		return values.isBlank() ? List.of() : List.of(values.strip().split("\\s+"));

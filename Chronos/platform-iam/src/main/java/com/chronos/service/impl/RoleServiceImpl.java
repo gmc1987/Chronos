@@ -86,7 +86,7 @@ public class RoleServiceImpl implements IRoleService {
 		// 3. permissionIds
 		Set<String> permissionIds = rolePermissionRepository.findByRoleId(r.getId()).stream()
 				.map(RolePermission::getPermissionId).collect(Collectors.toSet());
-		if (permissionIds.isEmpty()) permissionIds = relations.stream().map(RoleMenuPermission::getPermissionId).collect(Collectors.toSet());
+		relations.stream().map(RoleMenuPermission::getPermissionId).forEach(permissionIds::add);
 		Set<String> workflowPermissionIds = permissionRepository.findAllById(permissionIds).stream()
 				.filter(p -> "WORKFLOW".equalsIgnoreCase(p.getPermissionType()))
 				.map(com.chronos.model.pojo.BaseEntity::getId).collect(Collectors.toSet());
@@ -285,7 +285,9 @@ public class RoleServiceImpl implements IRoleService {
 		roleMenuPermissionRepository.deleteByRoleId(roleId);
 		List<RolePermission> existing = rolePermissionRepository.findByRoleId(roleId);
 		Set<String> existingIds = existing.stream().map(RolePermission::getPermissionId).collect(Collectors.toSet());
-		Set<String> actionIds = permissionRepository.findAllById(existingIds).stream().filter(p -> "MENU_ACTION".equalsIgnoreCase(p.getPermissionType()))
+		// 后端独立能力不在菜单授权树中，保存树时保留这些权限。
+		Set<String> actionIds = permissionRepository.findAllById(existingIds).stream()
+			.filter(p -> "MENU_ACTION".equalsIgnoreCase(p.getPermissionType()) && p.getMenuId() != null)
 				.map(com.chronos.model.pojo.BaseEntity::getId).collect(Collectors.toSet());
 		rolePermissionRepository.deleteAll(existing.stream().filter(item -> actionIds.contains(item.getPermissionId())).toList());
 		Set<String> selected = permissionRepository.findAllById(dto.getMenuActionPermissionIds()).stream()

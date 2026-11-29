@@ -269,7 +269,7 @@ watch(organizationId, id => {
       : await Promise.all([
       listAcademicTerms({ organizationId: id }),
       listEducationTeachers({ organizationId: id }),
-      listClassrooms({ organizationId: id }),
+      listClassrooms({ organizationId: id, usage: 'EXAM' }),
       listEducationSubjects(),
     ])
     if (id !== organizationId.value) return

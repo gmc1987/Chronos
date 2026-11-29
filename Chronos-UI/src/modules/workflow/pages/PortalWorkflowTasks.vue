@@ -43,8 +43,8 @@
                 >修改并重新提交</el-button>
                 <template v-else>
                   <el-button link type="primary" @click="openForm(row)">办理</el-button>
-                  <el-button v-if="canApprove && row.operations?.approve !== false" link type="success" @click="approve(row)">通过</el-button>
-                  <el-button v-if="canReject && row.operations?.reject !== false" link type="danger" @click="reject(row)">拒绝</el-button>
+                  <el-button v-if="canApprove && !isAssetFlow(row) && row.operations?.approve !== false" link type="success" @click="approve(row)">通过</el-button>
+                  <el-button v-if="canReject && !isAssetFlow(row) && row.operations?.reject !== false" link type="danger" @click="reject(row)">拒绝</el-button>
                   <el-dropdown @command="command => operate(row, command)">
                     <el-button link>更多</el-button>
                     <template #dropdown>
@@ -207,6 +207,7 @@ const changePageSize = () => {
 }
 
 const comment = async title => (await ElMessageBox.prompt('请输入处理意见', title, { inputPlaceholder: '意见（可选）' })).value || ''
+const isAssetFlow = row => row.flowCode === 'FACILITY_STOCKTAKE' || row.flowCode?.startsWith('FACILITY_ASSET_')
 const openForm = row => row.flowCode === 'EDU_GRADEBOOK_REVIEW'
   ? router.push('/admin/education/score-center')
   : router.push(`/portal/workflow-instances/${row.instanceId}/forms`)
@@ -233,6 +234,7 @@ const approve = async row => {
 }
 const batchSelectable = row => canApprove
   && row.flowCode !== 'EDU_GRADEBOOK_REVIEW'
+  && !isAssetFlow(row)
   && !row.claimable
   && row.taskKind !== 'STARTER_REWORK'
   && row.operations?.approve !== false

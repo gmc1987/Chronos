@@ -39,7 +39,10 @@ class FacilityAssetGovernanceServiceTest {
 	@BeforeEach
 	void setUp() {
 		service = new FacilityAssetGovernanceService(
-				assets, plans, transactions, incidents, materials, audit);
+				assets, plans, transactions, incidents, materials, audit,
+				org.mockito.Mockito.mock(com.chronos.Idao.IDictRepository.class),
+				org.mockito.Mockito.mock(jakarta.validation.Validator.class),
+				org.mockito.Mockito.mock(FacilityAssetOwnershipService.class));
 	}
 
 	@Test

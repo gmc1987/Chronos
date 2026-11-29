@@ -418,7 +418,7 @@
 
       <el-tab-pane v-if="!reviewOnly" label="教室" name="classrooms">
         <div class="toolbar">
-          <el-button type="primary" @click="router.push({ name: 'admin-education-classroom-management', query: { organizationId } })">前往教室管理</el-button>
+          <el-button type="primary" @click="router.push({ name: 'admin-education-classroom-management', query: { organizationId } })">前往场地资源管理</el-button>
         </div>
         <el-table :data="classrooms">
           <el-table-column prop="roomCode" label="编码" />

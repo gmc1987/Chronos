@@ -126,7 +126,7 @@ async function loadLookups(id) {
     const [termResult, subjectResult, classroomResult, examTypeResult] = await Promise.all([
       listAcademicTerms({ organizationId: id }),
       listEducationSubjects(),
-      listClassrooms({ organizationId: id }),
+      listClassrooms({ organizationId: id, usage: 'EXAM' }),
       dictionaryOptions('EDU_EXAM_TYPE'),
     ])
     if (id !== organizationId.value) return

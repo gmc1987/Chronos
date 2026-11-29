@@ -13,5 +13,7 @@ public interface WorkflowTaskAccessGuard {
 		return true;
 	}
 
+	default boolean canView(String businessKey, String actor) { return true; }
+
 	void requireAccess(String businessKey, String actor);
 }
