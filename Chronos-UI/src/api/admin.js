@@ -238,6 +238,16 @@ export const downloadMiniProgramSchoolEntryCode = (organizationId = '') => http.
 )
 
 export const listSupervisionPlans = schoolId => http.get(`/admin/education/supervision/plans?${qs({ schoolId })}`)
+export const pageSupervisionPlans = params => http.get(`/admin/education/supervision/plans/page?${qs(params)}`)
+export const pageSupervisionRecords = params => http.get(`/admin/education/supervision/records/page?${qs(params)}`)
+export const pageSupervisionIssues = params => http.get(`/admin/education/supervision/issues/page?${qs(params)}`)
+export const supervisionPatrolTerms = schoolId => http.get(`/admin/education/supervision/patrol/terms?${qs({ schoolId })}`)
+export const pageSupervisionPatrolLessons = (id, params) =>
+  http.get(`/admin/education/supervision/plans/${encodeURIComponent(id)}/patrol-lessons?${qs(params)}`)
+export const assignSupervisionPatrol = payload => http.post('/admin/education/supervision/assignments/patrol', payload)
+export const supervisionRectification = id => http.get(`/admin/education/supervision/issues/${encodeURIComponent(id)}/rectification`)
+export const pageSupervisionPatrolReport = params => http.get(`/admin/education/supervision/patrol/report?${qs(params)}`)
+export const exportSupervisionPatrolReport = params => http.download(`/admin/education/supervision/patrol/report/export?${qs(params)}`)
 export const createSupervisionPlan = (payload) => http.post('/admin/education/supervision/plans', payload)
 export const publishSupervisionPlan = (id) => http.post(`/admin/education/supervision/plans/${id}/publish`)
 export const startSupervisionPlan = (id) => http.post(`/admin/education/supervision/plans/${id}/start`)

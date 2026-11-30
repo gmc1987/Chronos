@@ -23,6 +23,11 @@ public class SupervisionAssignment extends BaseEntity {
 	@Column(name = "observed_location", length = 150) private String observedLocation;
 	@Column(name = "observed_starts_at") private LocalDateTime observedStartsAt;
 	@Column(name = "observed_ends_at") private LocalDateTime observedEndsAt;
+	@Column(name = "patrol_term_code", length = 128) private String patrolTermCode;
+	@Column(name = "patrol_occurrence_key", length = 160) private String patrolOccurrenceKey;
+	@Column(name = "patrol_department_id", length = 64) private String patrolDepartmentId;
+	@Column(name = "patrol_department_name", length = 100) private String patrolDepartmentName;
+	@Column(name = "patrol_snapshot", columnDefinition = "text") private String patrolSnapshot;
 	@Column(nullable = false, length = 24) private String status = "PENDING";
 	@Column(name = "accepted_at") private LocalDateTime acceptedAt;
 	@Column(name = "checked_in_at") private LocalDateTime checkedInAt;

@@ -111,7 +111,8 @@ final class DeliveryCatalog {
 					Set.of("education:resource:venue:manage")),
 			new Product("EDU_STUDENT_LIFECYCLE", "招生与学籍", List.of(),
 					entries("""
-					/admin/education/admissions /admin/education/catalog-import/ADMISSIONS GET:/admin/education/students
+					/admin/education/admissions /public/education/admission-checkin /admin/education/catalog-import/ADMISSIONS GET:/admin/education/students
+					/admin/education/student-services
 					GET:/admin/education/administrative-classes GET:/admin/education/majors GET:/admin/education/grades
 					/admin/education/academic-lifecycle/programs /admin/education/academic-lifecycle/program-import
 					/admin/education/catalog-import/PROGRAMS /admin/education/catalog-import/PROGRAM_COURSES
@@ -122,18 +123,19 @@ final class DeliveryCatalog {
 					"""),
 					entries("""
 					/admin/education/admissions /admin/education/academic-lifecycle /admin/education/term-registrations
-					/admin/education/course-enrollments /admin/education/graduation-audits
+					/admin/education/course-enrollments /admin/education/graduation-audits /admin/education/student-services
 					"""),
 					Set.copyOf(entries("""
 					education:admission:view education:student:view education:class:view education:grade:view
 					education:academic-program:view education:term-registration:view
-					education:course-enrollment:view education:graduation-audit:view
+					education:course-enrollment:view education:graduation-audit:view education:student-services:view
 					""")),
 					Set.copyOf(entries("""
 					education:admission:import education:admission:review education:admission:enroll education:admission:register
 					education:class:create education:grade:create education:course:create
 					education:academic-program:manage education:academic-program:review education:term-registration:manage
 					education:course-enrollment:manage education:graduation-audit:manage education:graduation-audit:approve
+					education:student-services:manage education:student-services:review
 					"""))),
 			new Product("EDU_TEACHER_PERSONNEL", "教师人事", List.of(),
 					entries("""

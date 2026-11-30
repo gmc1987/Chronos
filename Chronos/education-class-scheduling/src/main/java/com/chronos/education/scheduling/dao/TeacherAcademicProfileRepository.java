@@ -29,4 +29,17 @@ public interface TeacherAcademicProfileRepository extends JpaRepository<TeacherA
 			""")
 	List<TeacherAcademicProfile> findByIdInOrEmployeeIdIn(@Param("ids") List<String> ids);
 	List<TeacherAcademicProfile> findByDepartmentIdAndEnabledTrueOrderByTeacherNo(String departmentId);
+
+	@Query("""
+			select t from TeacherAcademicProfile t
+			where t.enabled = true and (
+			    (t.employeeId is null and t.departmentId in :organizations) or exists (
+			        select a.id from EmployeeAssignment a where a.employeeId = t.employeeId
+			        and a.organizationId in :organizations and a.status = 1
+			        and (a.effectiveFrom is null or a.effectiveFrom <= :date)
+			        and (a.effectiveTo is null or a.effectiveTo >= :date)
+			    )
+			) order by t.teacherNo
+			""")
+	List<TeacherAcademicProfile> findSupervisionTeachers(java.util.Set<String> organizations, java.time.LocalDate date);
 }

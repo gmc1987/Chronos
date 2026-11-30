@@ -122,6 +122,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: '/portal' },
+    { path: '/admission-checkin', name: 'public-admission-checkin', component: () => import('../modules/education/pages/PublicAdmissionCheckin.vue') },
     { path: '/login', name: 'portal-login', component: PortalLogin },
     {
       path: '/portal',

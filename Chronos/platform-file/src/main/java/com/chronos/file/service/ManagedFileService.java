@@ -63,8 +63,15 @@ public class ManagedFileService {
 	@Transactional
 	public ManagedFileView uploadRestricted(MultipartFile upload, String businessType, String businessId,
 			Authentication authentication) {
+		return uploadRestrictedForBusiness(upload, businessType, businessId, authentication.getName());
+	}
+
+	/** Internal entry point for a business service that has already verified a non-account identity. */
+	@Transactional
+	public ManagedFileView uploadRestrictedForBusiness(MultipartFile upload, String businessType, String businessId,
+			String actor) {
 		if (!restricted(businessType)) throw new IllegalArgumentException("无效的受限附件类型");
-		return store(upload, businessType, required(businessId, "业务编号"), authentication.getName());
+		return store(upload, businessType, required(businessId, "业务编号"), required(actor, "操作人"));
 	}
 
 	private ManagedFileView store(MultipartFile upload, String businessType, String businessId, String actor) {
@@ -205,6 +212,17 @@ public class ManagedFileService {
 		if (!restricted(businessType) || !businessType.equals(file.getBusinessType())
 				|| !businessId.equals(file.getBusinessId()) || !authentication.getName().equals(file.getOwnerUsername())) {
 			throw new AccessDeniedException("附件不属于当前业务批次");
+		}
+		return new FileContent(file.getOriginalName(), file.getContentType(), storage.read(file.getStorageKey()));
+	}
+
+	/** The module must authorize the current actor against the exact business reference before calling. */
+	@Transactional(readOnly = true)
+	public FileContent readRestrictedForBusiness(String id, String businessType, String businessId) {
+		ManagedFile file = active(id);
+		if (!restricted(businessType) || !businessType.equals(file.getBusinessType())
+				|| !businessId.equals(file.getBusinessId()) || !"BOUND".equals(file.getBindState())) {
+			throw new AccessDeniedException("附件不属于当前业务");
 		}
 		return new FileContent(file.getOriginalName(), file.getContentType(), storage.read(file.getStorageKey()));
 	}

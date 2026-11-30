@@ -32,6 +32,14 @@ public final class SupervisionDtos {
 			@NotNull LocalDateTime startsAt,
 			@NotNull LocalDateTime endsAt) {}
 
+	public record PatrolCommand(
+			@NotBlank @Size(max = 64) String planId,
+			@NotBlank @Size(max = 64) String supervisorId,
+			@NotBlank @Size(max = 128) String semesterCode,
+			@NotNull LocalDate date,
+			@NotBlank @Size(max = 160) String occurrenceKey,
+			@NotBlank @Size(max = 64) String revision) {}
+
 	public record EvaluationCommand(
 			@NotBlank String formTemplateId) {}
 

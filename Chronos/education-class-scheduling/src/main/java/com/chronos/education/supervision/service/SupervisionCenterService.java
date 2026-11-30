@@ -9,6 +9,7 @@ import com.chronos.education.scheduling.model.CourseOffering;
 import com.chronos.model.pojo.Organization;
 import com.chronos.education.supervision.dao.*;
 import com.chronos.education.supervision.dto.SupervisionDtos.ObservationCommand;
+import com.chronos.education.supervision.dto.SupervisionDtos.PatrolCommand;
 import com.chronos.education.supervision.model.*;
 import com.chronos.education.scheduling.dao.TeacherAcademicProfileRepository;
 import com.chronos.education.scheduling.model.EducationDataScope;
@@ -32,6 +33,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -60,6 +64,7 @@ public class SupervisionCenterService {
 	private IAdminUserRepository accounts;
 	private EducationUserBindingRepository bindings;
 	private CourseOfferingRepository offerings;
+	private SupervisionPatrolSchedule patrolSchedule;
 	private com.chronos.security.AdminUserDetailsService userDetails;
 	private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
 	private final Map<String, Instant> consumedProofs = new ConcurrentHashMap<>();
@@ -78,6 +83,11 @@ public class SupervisionCenterService {
 		this.accounts = accounts;
 		this.bindings = bindings;
 		this.offerings = offerings;
+	}
+
+	@Autowired
+	void configurePatrolSchedule(SupervisionPatrolSchedule patrolSchedule) {
+		this.patrolSchedule = patrolSchedule;
 	}
 
 	@Autowired
@@ -275,11 +285,69 @@ public class SupervisionCenterService {
 		return saved;
 	}
 
+	@Transactional(readOnly = true)
+	public List<SupervisionPatrolSchedule.TermOption> patrolTerms(String actor, String schoolId) {
+		return patrolSchedule.terms(resolveSchool(dataScopes.resolve(actor), schoolId));
+	}
+
+	@Transactional(readOnly = true)
+	public Page<SupervisionPatrolSchedule.Lesson> patrolLessons(String actor, String planId,
+			String code, java.time.LocalDate date, String keyword, PageRequest page) {
+		var plan = planForAssignmentOptions(planId, actor);
+		requireState(plan.getStatus(), "PUBLISHED", "IN_PROGRESS");
+		return patrolSchedule.page(plan, dataScopes.resolve(actor), code, date, keyword, page);
+	}
+
+	@Transactional
+	public SupervisionAssignment assignPatrol(String actor, PatrolCommand command) {
+		var plan = planForAssignmentOptions(command.planId(), actor);
+		requireState(plan.getStatus(), "PUBLISHED", "IN_PROGRESS");
+		var lesson = patrolSchedule.requireLesson(plan, dataScopes.resolve(actor), command.semesterCode(),
+				command.date(), command.occurrenceKey(), command.revision());
+		assertAssignableSupervisor(plan, command.supervisorId(), lesson.teacherId());
+		if (assignments.existsByPlanIdAndSupervisorIdAndPatrolOccurrenceKey(plan.getId(), command.supervisorId(), lesson.key())) {
+			throw new IllegalStateException("该督导员已分配此日期课次");
+		}
+		var department = patrolSchedule.department(lesson, schoolOrganizations(plan.getSchoolId()));
+		var assignment = new SupervisionAssignment();
+		assignment.setPlanId(plan.getId());
+		assignment.setSchoolId(plan.getSchoolId());
+		assignment.setCampusId(lesson.campusId());
+		assignment.setSupervisorId(command.supervisorId());
+		assignment.setTeacherId(lesson.teacherId());
+		assignment.setScheduleEntryId(lesson.sourceEntryId());
+		assignment.setObservedCourse(lesson.course());
+		assignment.setObservedLocation(lesson.location());
+		assignment.setObservedStartsAt(lesson.startsAt());
+		assignment.setObservedEndsAt(lesson.endsAt());
+		assignment.setPatrolTermCode(command.semesterCode());
+		assignment.setPatrolOccurrenceKey(lesson.key());
+		assignment.setPatrolDepartmentId(department.id());
+		assignment.setPatrolDepartmentName(department.name());
+		try {
+			assignment.setPatrolSnapshot(json.writeValueAsString(lesson));
+			var saved = assignments.saveAndFlush(assignment);
+			audit.log(actor, "EDU_SUPERVISION_PATROL_ASSIGN", "assignmentId=" + saved.getId()
+					+ ",occurrence=" + lesson.key(), plan.getSchoolId());
+			return saved;
+		} catch (JsonProcessingException exception) {
+			throw new IllegalStateException("日期课次快照保存失败", exception);
+		} catch (DataIntegrityViolationException exception) {
+			if (exception.getMostSpecificCause().getMessage().contains("uq_supervision_dated_patrol")) {
+				throw new IllegalStateException("该督导员已分配此日期课次", exception);
+			}
+			throw exception;
+		}
+	}
+
 	private void assertSchoolTeacher(String schoolId, String teacherId) {
-		if (teacherProfiles.findById(teacherId).filter(profile ->
-				schoolOrganizations(schoolId).contains(profile.getDepartmentId()) && Boolean.TRUE.equals(profile.getEnabled())).isEmpty()) {
+		if (schoolTeachers(schoolId).stream().noneMatch(profile -> teacherId.equals(profile.getId()))) {
 			throw new AccessDeniedException("请选择本校启用的教师档案");
 		}
+	}
+
+	private List<com.chronos.education.scheduling.model.TeacherAcademicProfile> schoolTeachers(String schoolId) {
+		return teacherProfiles.findSupervisionTeachers(schoolOrganizations(schoolId), java.time.LocalDate.now());
 	}
 
 	@Transactional(readOnly = true)
@@ -287,8 +355,7 @@ public class SupervisionCenterService {
 		var plan = plans.findById(planId).orElseThrow(() -> new IllegalArgumentException("督导计划不存在"));
 		assertPlanAccess(plan, actor);
 		requireAssignmentSchool(plan);
-		return schoolOrganizations(plan.getSchoolId()).stream()
-				.flatMap(id -> teacherProfiles.findByDepartmentIdAndEnabledTrueOrderByTeacherNo(id).stream())
+		return schoolTeachers(plan.getSchoolId()).stream()
 				.map(profile -> new TeacherOption(profile.getId(), profile.getTeacherName(), profile.getTeacherNo()))
 				.toList();
 	}
@@ -297,8 +364,7 @@ public class SupervisionCenterService {
 	public List<SupervisorOption> assignmentSupervisors(String planId, String actor) {
 		var plan = planForAssignmentOptions(planId, actor);
 		var schoolIds = schoolOrganizations(plan.getSchoolId());
-		var teacherIds = schoolIds.stream().flatMap(id -> teacherProfiles
-				.findByDepartmentIdAndEnabledTrueOrderByTeacherNo(id).stream())
+		var teacherIds = schoolTeachers(plan.getSchoolId()).stream()
 				.map(profile -> profile.getId()).toList();
 		if (teacherIds.isEmpty()) return List.of();
 		var usernames = bindings.findByProfileTypeAndProfileIdInAndStatus("TEACHER", teacherIds, "ACTIVE").stream()
@@ -548,31 +614,36 @@ public class SupervisionCenterService {
 		record.setSubmittedAt(LocalDateTime.now());
 		assignment.setStatus("SUBMITTED");
 		assignment.setSubmittedAt(record.getSubmittedAt());
-		records.save(record);
+		var saved = records.saveAndFlush(record);
 		assignments.save(assignment);
-		audit.log(supervisorId, "EDU_SUPERVISION_RECORD_SUBMIT", "assignmentId=" + assignmentId);
-		return record;
+		audit.log(supervisorId, "EDU_SUPERVISION_RECORD_SUBMIT", "assignmentId=" + assignmentId, assignment.getSchoolId());
+		return saved;
 	}
 
 	@Transactional
 	public SupervisionIssue createIssue(String recordId, String actor, String severity,
 			String title, String description, String ownerId, LocalDateTime dueAt) {
-		if (ownerId == null || ownerId.isBlank()) {
-			throw new IllegalArgumentException("督导问题必须指定整改负责人账号");
-		}
 		if ("CRITICAL".equals(severity) && dueAt == null) {
 			throw new IllegalArgumentException("严重问题必须指定截止日期");
 		}
 		SupervisionRecord record = records.findById(recordId).orElseThrow();
 		EducationDataScope scope = dataScopes.resolve(actor);
 		assertSchoolAccess(scope, record.getSchoolId());
-		Set<String> ownerTeacherIds = identities == null ? Set.of(ownerId) : identities.teacherIds(ownerId);
-		if (ownerTeacherIds.isEmpty()) throw new IllegalArgumentException("整改负责人没有有效教师档案绑定");
 		var task = assignments.findById(record.getAssignmentId());
+		boolean datedPatrol = task.map(value -> value.getPatrolOccurrenceKey() != null).orElse(false);
+		String owner = datedPatrol ? patrolOwner(record) : ownerId;
+		if (owner == null || owner.isBlank()) {
+			throw new IllegalArgumentException("督导问题必须指定整改负责人账号");
+		}
+		Set<String> ownerTeacherIds = identities == null ? Set.of(owner) : identities.teacherIds(owner);
+		if (ownerTeacherIds.isEmpty()) throw new IllegalArgumentException("整改负责人没有有效教师档案绑定");
 		if (task.filter(value -> value.getObservedStartsAt() != null).isPresent()) {
 			if (ownerTeacherIds.size() != 1) throw new IllegalArgumentException("整改负责人未绑定唯一教师档案");
 			assertSchoolTeacher(record.getSchoolId(), ownerTeacherIds.iterator().next());
-			requireDuty(ownerId, "education:supervision:rectification:create", "该账号未获整改权限");
+			if (task.get().getPatrolOccurrenceKey() != null && !ownerTeacherIds.contains(record.getTeacherId())) {
+				throw new AccessDeniedException("日期巡堂的整改须分派给实际授课教师");
+			}
+			requireDuty(owner, "education:supervision:rectification:create", "该账号未获整改权限");
 		} else {
 			dataScopes.assertTeacherAccess(scope, record.getTeacherId());
 			if (ownerTeacherIds.stream().noneMatch(id -> dataScopes.canAccessTeacher(scope, id))) {
@@ -585,11 +656,25 @@ public class SupervisionCenterService {
 		issue.setSeverity(severity);
 		issue.setTitle(title);
 		issue.setDescription(description);
-		issue.setOwnerId(ownerId);
+		issue.setOwnerId(owner);
 		issue.setDueAt(dueAt);
 		SupervisionIssue saved = issues.save(issue);
-		audit.log(actor, "EDU_SUPERVISION_ISSUE_CREATE", "issueId=" + saved.getId());
+		audit.log(actor, "EDU_SUPERVISION_ISSUE_CREATE", "issueId=" + saved.getId(), record.getSchoolId());
 		return saved;
+	}
+
+	private String patrolOwner(SupervisionRecord record) {
+		var schoolIds = schoolOrganizations(record.getSchoolId());
+		var candidates = bindings.findByProfileTypeAndProfileIdInAndStatus("TEACHER", List.of(record.getTeacherId()), "ACTIVE")
+				.stream().map(binding -> binding.getUsername()).distinct().toList();
+		var eligible = accounts.findByUsernameIn(candidates).stream()
+				.filter(account -> account.getOrganizationId() != null && schoolIds.contains(account.getOrganizationId()))
+				.filter(account -> hasDuty(account.getUsername(), "education:supervision:rectification:create"))
+				.map(account -> account.getUsername()).toList();
+		if (eligible.size() != 1) {
+			throw new IllegalStateException("实际授课教师须绑定唯一启用、具有整改权限的本校账号");
+		}
+		return eligible.getFirst();
 	}
 
 	@Transactional
@@ -609,7 +694,7 @@ public class SupervisionCenterService {
 		rectification.setStatus("SUBMITTED");
 		issue.setStatus("REVIEWING");
 		issues.save(issue);
-		audit.log(actor, "EDU_SUPERVISION_RECTIFICATION_SUBMIT", "issueId=" + issueId);
+		audit.log(actor, "EDU_SUPERVISION_RECTIFICATION_SUBMIT", "issueId=" + issueId, issue.getSchoolId());
 		return rectifications.save(rectification);
 	}
 
@@ -629,9 +714,10 @@ public class SupervisionCenterService {
 		review.setReviewerId(reviewerId);
 		review.setDecision(approved ? "APPROVED" : "RETURNED");
 		review.setComment(comment);
+		review.setRectificationSnapshot(rectification.getContent());
 		review.setReviewedAt(LocalDateTime.now());
 		reviews.save(review);
-		audit.log(reviewerId, "EDU_SUPERVISION_ISSUE_REVIEW", "issueId=" + issueId);
+		audit.log(reviewerId, "EDU_SUPERVISION_ISSUE_REVIEW", "issueId=" + issueId, issue.getSchoolId());
 		return issue;
 	}
 
@@ -650,6 +736,34 @@ public class SupervisionCenterService {
 	public List<SupervisionIssue> listIssues(String actor, String schoolId) {
 		var scope = dataScopes.resolve(actor);
 		return issues.findBySchoolIdOrderByCreateTimeDesc(schoolId == null ? scopeSchool(scope) : resolveSchool(scope, schoolId));
+	}
+
+	@Transactional(readOnly = true)
+	public Page<SupervisionPlan> pagePlans(String actor, String schoolId, String keyword, String status, PageRequest page) {
+		String school = resolveSchool(dataScopes.resolve(actor), schoolId);
+		return plans.page(school, keyword.strip(), status, page);
+	}
+
+	@Transactional(readOnly = true)
+	public Page<SupervisionRecord> pageRecords(String actor, String schoolId, String term, String keyword, PageRequest page) {
+		String school = resolveSchool(dataScopes.resolve(actor), schoolId);
+		if (!term.isBlank()) patrolSchedule.requireTerm(school, term);
+		return records.page(school, term, keyword.strip(), page);
+	}
+
+	@Transactional(readOnly = true)
+	public Page<SupervisionIssue> pageIssues(String actor, String schoolId, String term, String keyword, String status,
+			PageRequest page) {
+		String school = resolveSchool(dataScopes.resolve(actor), schoolId);
+		if (!term.isBlank()) patrolSchedule.requireTerm(school, term);
+		return issues.page(school, term, keyword.strip(), status, page);
+	}
+
+	@Transactional(readOnly = true)
+	public String rectificationForReview(String actor, String issueId) {
+		var issue = issues.findById(issueId).orElseThrow(() -> new IllegalArgumentException("督导问题不存在"));
+		assertSchoolAccess(dataScopes.resolve(actor), issue.getSchoolId());
+		return rectifications.findByIssueId(issueId).map(SupervisionRectification::getContent).orElse("");
 	}
 
 	@Transactional(readOnly = true)
@@ -786,6 +900,7 @@ public class SupervisionCenterService {
 	}
 
 	private String scheduleSnapshot(SupervisionAssignment assignment) {
+		if (assignment.getPatrolSnapshot() != null) return assignment.getPatrolSnapshot();
 		if (assignment.getObservedStartsAt() == null && scheduleVersions == null) {
 			throw new IllegalStateException("SUPERVISION_PUBLISHED_SCHEDULE_PROVIDER_UNAVAILABLE");
 		}

@@ -108,7 +108,19 @@ public class AdmissionService {
 
 	@Transactional
 	public AdmissionCandidate enroll(String id, EnrollmentCommand command) {
-		AdmissionCandidate value = require(id);
+		return enroll(id, command, false);
+	}
+
+	public AdmissionCandidate enrollCheckedIn(String id, EnrollmentCommand command) {
+		return enroll(id, command, true);
+	}
+
+	private AdmissionCandidate enroll(String id, EnrollmentCommand command, boolean checkedIn) {
+		AdmissionCandidate value = candidates.lockForEnrollment(id)
+				.orElseThrow(() -> new IllegalArgumentException("录取记录不存在"));
+		if (!checkedIn && candidates.hasCheckinTask(id)) {
+			throw new IllegalStateException("该新生已有报到任务，请从报到工作台完成建档");
+		}
 		if (!"VERIFIED".equals(value.getAdmissionStatus())) throw new IllegalStateException("只有资格复查通过的新生才能报到建档");
 		if (value.getStudentId() != null) throw new IllegalStateException("该录取记录已经生成学生档案");
 		var targetClass = classes.findById(command.administrativeClassId())

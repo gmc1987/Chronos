@@ -60,6 +60,8 @@
           <AdaptiveActionColumn label="操作">
             <template #default="{ row }">
               <el-button link type="primary" @click="selectedGraduation = row">查看详情</el-button>
+              <el-button v-if="row.status === 'APPROVED'" v-permission="['education:graduation-audit:manage']"
+                link type="primary" @click="beginClearance(row)">发起离校</el-button>
               <el-button v-if="row.status !== 'APPROVED' && publishedPrograms.some(program => program.id === row.programId)"
                 v-permission="['education:graduation-audit:manage']"
                 link type="primary" @click="reevaluateGraduation(row)">重新核验</el-button>
@@ -77,6 +79,7 @@
     <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :page-sizes="[10, 20, 50]"
       layout="total, sizes, prev, pager, next" :total="filteredRows.length" />
 
+    <GraduationClearancePanel v-if="section === 'graduation'" ref="clearancePanel" :school-id="schoolId" />
     <el-dialog v-model="programDialog" :title="editingProgram ? '编辑培养方案' : '新增培养方案'" width="620px"><el-form label-width="110px"><el-form-item label="专业"><el-select v-model="programForm.majorId" filterable style="width:100%"><el-option v-for="item in majors" :key="item.id" :label="`${item.majorName}（${item.majorCode}）`" :value="item.id" /></el-select></el-form-item><el-form-item label="入学年份"><el-input-number v-model="programForm.cohortYear" :min="2000" /></el-form-item><el-form-item label="培养层次"><el-select v-model="programForm.educationLevel"><el-option label="高职" value="VOCATIONAL" /><el-option label="大专" value="COLLEGE" /><el-option label="本科" value="UNDERGRADUATE" /></el-select></el-form-item><el-form-item label="方案编码"><el-input v-model="programForm.programCode" maxlength="64" /></el-form-item><el-form-item label="方案名称"><el-input v-model="programForm.programName" maxlength="200" /></el-form-item><el-form-item label="最低毕业学分"><el-input-number v-model="programForm.minimumCredits" :min="0" :precision="2" :max="999999.99" /></el-form-item>
       <el-form-item label="生效日期"><el-date-picker v-model="programForm.effectiveStartDate" value-format="YYYY-MM-DD" /></el-form-item>
       <el-form-item label="失效日期"><el-date-picker v-model="programForm.effectiveEndDate" value-format="YYYY-MM-DD" /></el-form-item>
@@ -142,6 +145,8 @@
 import { computed, defineComponent, h, reactive, ref, watch, resolveComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminUsername, hasAdminPermission } from '../../../store/auth'
+import GraduationClearancePanel from '../components/GraduationClearancePanel.vue'
+import { startClearance } from '../api/studentOperations'
 import AcademicCatalogImport from '../components/AcademicCatalogImport.vue'
 import StudentLifecycleSetup from '../components/StudentLifecycleSetup.vue'
 import OrganizationSelect from '../../../components/OrganizationSelect.vue'
@@ -156,6 +161,12 @@ const route = useRoute()
 const titles = { programs: '培养方案', registrations: '学期注册', enrollments: '选退课', graduation: '毕业审核' }
 const usesTerm = computed(() => ['registrations', 'enrollments'].includes(section))
 const schoolId = ref(section === 'registrations' && typeof route.query.schoolId === 'string' ? route.query.schoolId : '')
+const clearancePanel = ref(null)
+async function beginClearance(row) {
+  await startClearance(schoolId.value, row.id)
+  ElMessage.success('离校记录已就绪')
+  await clearancePanel.value?.search()
+}
 const termCode = ref('')
 const keyword = ref('')
 const page = ref(1)

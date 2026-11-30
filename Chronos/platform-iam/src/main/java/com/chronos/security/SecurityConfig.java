@@ -54,6 +54,9 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/consumer/users/register/sms").permitAll()
 						.requestMatchers(HttpMethod.POST, "/consumer/users/register/oauth").permitAll()
 						.requestMatchers(HttpMethod.POST, "/consumer/users/login").permitAll()
+						// Incoming students do not yet have campus accounts. The check-in
+						// service requires a one-time candidate invitation before accepting a file.
+						.requestMatchers(HttpMethod.POST, "/public/education/admission-checkin/document", "/public/education/admission-checkin/instructions").permitAll()
 						.requestMatchers(HttpMethod.POST,
 								"/api/mini-program/auth/login",
 								"/api/mini-program/auth/bind-profile",

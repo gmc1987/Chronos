@@ -94,10 +94,10 @@ class SupervisionCenterServiceTest {
 	}
 
 	@Test
-	void criticalIssueRequiresOwnerAndDeadline() {
+	void criticalIssueRequiresDeadlineBeforeResolvingOwner() {
 		assertThatThrownBy(() -> service.createIssue("r", "admin", "CRITICAL", "title", "desc", null, null))
 				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessage("督导问题必须指定整改负责人账号");
+				.hasMessage("严重问题必须指定截止日期");
 		verifyNoInteractions(records);
 	}
 

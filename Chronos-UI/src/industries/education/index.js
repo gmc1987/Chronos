@@ -16,6 +16,7 @@ const AdminAdministrativeClasses = () => import('../../modules/education/pages/A
 const TeacherPersonnelWorkbench = () => import('../../modules/education/pages/TeacherPersonnelWorkbench.vue')
 const AdminTeachers = () => import('../../modules/education/pages/AdminTeachers.vue')
 const AdminStudents = () => import('../../modules/education/pages/AdminStudents.vue')
+const AdminStudentServices = () => import('../../modules/education/pages/AdminStudentServices.vue')
 const AdminAdmissions = () => import('../../modules/education/pages/AdminAdmissions.vue')
 const AdminGrades = () => import('../../modules/education/pages/AdminGrades.vue')
 const AdminSubjects = () => import('../../modules/education/pages/AdminSubjects.vue')
@@ -55,6 +56,7 @@ export const educationIndustry = {
     { path: '/admin/education/teacher-personnel', name: 'admin-education-teacher-personnel', component: TeacherPersonnelWorkbench },
     { path: '/admin/education/teachers', name: 'admin-education-teachers', component: AdminTeachers },
     { path: '/admin/education/students', name: 'admin-education-students', component: AdminStudents },
+    { path: '/admin/education/student-services', name: 'admin-education-student-services', component: AdminStudentServices },
     { path: '/admin/education/admissions', name: 'admin-education-admissions', component: AdminAdmissions },
     { path: '/admin/education/grades', name: 'admin-education-grades', component: AdminGrades },
     { path: '/admin/education/subjects', name: 'admin-education-subjects', component: AdminSubjects },

@@ -26,7 +26,7 @@ public class SupervisionController {
 	@GetMapping("/admin/education/supervision/plans")
 	@PreAuthorize("hasAuthority('education:supervision:plan:view')")
 	public ResultData<List<PlanResponse>> plans(@RequestParam(required = false) String schoolId, Authentication auth) {
-		return ok(service.listPlans(auth.getName(), schoolId).stream().map(this::plan).toList());
+		return ok(service.listPlans(auth.getName(), schoolId).stream().map(SupervisionController::plan).toList());
 	}
 
 	@PostMapping("/admin/education/supervision/plans")
@@ -104,13 +104,13 @@ public class SupervisionController {
 	@GetMapping("/portal/education/supervision/tasks")
 	@PreAuthorize("hasAuthority('education:supervision:assignment:view')")
 	public ResultData<List<AssignmentResponse>> myTasks(Authentication auth) {
-		return ok(service.myAssignments(auth.getName()).stream().map(this::assignment).toList());
+		return ok(service.myAssignments(auth.getName()).stream().map(SupervisionController::assignment).toList());
 	}
 
 	@GetMapping("/portal/education/supervision/teaching-tasks")
 	@PreAuthorize("isAuthenticated()")
 	public ResultData<List<AssignmentResponse>> teachingTasks(Authentication auth) {
-		return ok(service.teachingAssignments(auth.getName()).stream().map(this::assignment).toList());
+		return ok(service.teachingAssignments(auth.getName()).stream().map(SupervisionController::assignment).toList());
 	}
 
 	@PostMapping("/portal/education/supervision/teaching-tasks/{id}/proof")
@@ -183,19 +183,19 @@ public class SupervisionController {
 	@GetMapping("/admin/education/supervision/records")
 	@PreAuthorize("hasAuthority('education:supervision:issue:create')")
 	public ResultData<List<RecordResponse>> records(@RequestParam(required = false) String schoolId, Authentication auth) {
-		return ok(service.listRecords(auth.getName(), schoolId).stream().map(this::record).toList());
+		return ok(service.listRecords(auth.getName(), schoolId).stream().map(SupervisionController::record).toList());
 	}
 
 	@GetMapping("/admin/education/supervision/issues")
 	@PreAuthorize("hasAuthority('education:supervision:review:create')")
 	public ResultData<List<IssueResponse>> issues(@RequestParam(required = false) String schoolId, Authentication auth) {
-		return ok(service.listIssues(auth.getName(), schoolId).stream().map(this::issue).toList());
+		return ok(service.listIssues(auth.getName(), schoolId).stream().map(SupervisionController::issue).toList());
 	}
 
 	@GetMapping("/portal/education/supervision/issues")
 	@PreAuthorize("isAuthenticated()")
 	public ResultData<List<IssueResponse>> myIssues(Authentication auth) {
-		return ok(service.myIssues(auth.getName()).stream().map(this::issue).toList());
+		return ok(service.myIssues(auth.getName()).stream().map(SupervisionController::issue).toList());
 	}
 
 	@PostMapping("/portal/education/supervision/issues/{id}/rectify")
@@ -213,19 +213,19 @@ public class SupervisionController {
 		return ok(issue(service.review(id, auth.getName(), command.approved(), command.comment())));
 	}
 
-	private PlanResponse plan(SupervisionPlan value) {
+	static PlanResponse plan(SupervisionPlan value) {
 		return new PlanResponse(value.getId(), value.getName(), value.getStatus(), value.getStartDate(), value.getEndDate(), value.getSchoolId());
 	}
-	private AssignmentResponse assignment(SupervisionAssignment value) {
+	static AssignmentResponse assignment(SupervisionAssignment value) {
 		return new AssignmentResponse(value.getId(), value.getPlanId(), value.getTeacherId(), value.getScheduleEntryId(),
 				value.getStatus(), value.getCheckedInAt(), value.getSubmittedAt(), value.getObservedCourse(),
 				value.getObservedLocation(), value.getObservedStartsAt(), value.getObservedEndsAt());
 	}
-	private RecordResponse record(SupervisionRecord value) {
+	static RecordResponse record(SupervisionRecord value) {
 		return new RecordResponse(value.getId(), value.getAssignmentId(), value.getSupervisorId(), value.getTeacherId(),
 				value.getFormTemplateId(), value.getFormSnapshotJson(), value.getScheduleContextSnapshotJson(), value.getSubmittedAt());
 	}
-	private IssueResponse issue(SupervisionIssue value) {
+	static IssueResponse issue(SupervisionIssue value) {
 		return new IssueResponse(value.getId(), value.getRecordId(), value.getSeverity(), value.getTitle(), value.getStatus(),
 				value.getOwnerId(), value.getDueAt());
 	}

@@ -11,6 +11,13 @@ import com.chronos.education.scheduling.model.AdmissionCandidate;
 public interface AdmissionCandidateRepository extends JpaRepository<AdmissionCandidate, String> {
 	Optional<AdmissionCandidate> findByAdmissionYearAndCandidateNo(Integer admissionYear, String candidateNo);
 
+	@org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+	@Query("select candidate from AdmissionCandidate candidate where candidate.id = :id")
+	Optional<AdmissionCandidate> lockForEnrollment(String id);
+
+	@Query(value = "select exists(select 1 from edu_admission_checkin where candidate_id = :id)", nativeQuery = true)
+	boolean hasCheckinTask(String id);
+
 	@Query("""
 		select value from AdmissionCandidate value
 		where (:status = '' or value.admissionStatus = :status)

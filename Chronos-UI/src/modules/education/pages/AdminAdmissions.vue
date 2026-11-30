@@ -6,6 +6,7 @@
         <admission-catalog-setup v-if="customer && canSetupCatalog" :school-id="organizationId" :majors="majors" @saved="loadOptions" />
         <el-button v-permission="['education:admission:import','education:admission:manage']" @click="openBatch('CLASS_ASSIGNMENT')">批量拟分班</el-button>
         <el-button v-permission="['education:admission:review','education:admission:manage']" @click="openBatch('REVIEW')">批量资格复查</el-button>
+        <el-button @click="showCheckin = !showCheckin">{{ showCheckin ? '收起报到工作台' : '报到工作台' }}</el-button>
         <el-button v-permission="['education:admission:enroll','education:admission:manage']" @click="openBatch('ENROLL')">批量报到建档</el-button>
         <AcademicCatalogImport v-permission="['education:admission:import','education:admission:manage']"
           kind="ADMISSIONS" label="正式录取名册" button-label="导入正式录取名册" :organization-id="organizationId"
@@ -21,6 +22,7 @@
       <el-input v-model="filters.keyword" clearable placeholder="姓名、考生号或录取号" @keyup.enter="search" @clear="search" />
       <el-button @click="search">查询</el-button>
     </div>
+    <AdmissionCheckinPanel v-if="showCheckin" ref="checkinPanel" :school-id="organizationId" :classes="classes" @completed="load" />
     <el-table :data="rows" border>
       <el-table-column prop="candidateNo" label="考生号" min-width="150" />
 	  <el-table-column prop="organizationId" label="所属机构" min-width="170"><template #default="s">{{ organizationName(s.row.organizationId) }}</template></el-table-column>
@@ -39,6 +41,7 @@
         <el-button v-if="s.row.admissionStatus === 'ENROLLED' && s.row.studentId"
           v-permission="['education:term-registration:view']" link type="primary"
           @click="$router.push({ name: 'admin-education-term-registrations', query: { schoolId: s.row.organizationId, studentId: s.row.studentId, admissionYear: String(s.row.admissionYear) } })">发起首学期注册</el-button>
+        <el-button v-if="s.row.admissionStatus==='VERIFIED'" v-permission="['education:admission:enroll','education:admission:manage']" link type="primary" @click="openCheckin(s.row)">创建报到任务</el-button>
         <el-button v-if="s.row.admissionStatus==='VERIFIED'" v-permission="['education:admission:enroll','education:admission:manage']" link type="primary" @click="openEnroll(s.row)">报到建档</el-button>
         <el-button v-if="s.row.admissionStatus === 'ENROLLED' && s.row.studentId"
           v-permission="['education:admission:enroll','education:admission:manage']"
@@ -114,6 +117,8 @@
 </template>
 
 <script setup>
+import AdmissionCheckinPanel from '../components/AdmissionCheckinPanel.vue'
+import { startCheckin } from '../api/studentOperations'
 import AcademicCatalogImport from '../components/AcademicCatalogImport.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { orgOptions } from '../../../api/admin'
@@ -121,11 +126,21 @@ import { getDeliveryContext, hasAdminPermission } from '../../../store/auth'
 import AdmissionCatalogSetup from '../components/AdmissionCatalogSetup.vue'
 import { handoverAdmissionAccount } from '../../../api/admin'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { batchAssignAdmissionClasses, batchEnrollAdmissions, batchReviewAdmissions, createAdmissionCandidate, enrollAdmissionCandidate, listAdministrativeClasses, listAdmissionCandidates, listEducationMajors, orgList, reviewAdmissionCandidate, updateAdmissionCandidate, updateAdmissionRegistration } from '../../../api/admin'
+import { batchAssignAdmissionClasses, batchEnrollAdmissions, batchReviewAdmissions, createAdmissionCandidate, enrollAdmissionCandidate, listAdministrativeClasses, listAdmissionCandidates, listEducationMajors, reviewAdmissionCandidate, updateAdmissionCandidate, updateAdmissionRegistration } from '../../../api/admin'
 
 const rows=ref([]),page=ref(1),size=ref(10),total=ref(0),majors=ref([]),classes=ref([]),editDialog=ref(false),enrollDialog=ref(false),registrationDialog=ref(false),active=ref(null),enrollClassId=ref('')
 const batchDialog=ref(false),batchLoading=ref(false),batchType=ref(''),batchPreview=ref(null)
 const organizations=ref([]),organizationId=ref('')
+const showCheckin = ref(false)
+const checkinPanel = ref(null)
+async function openCheckin(row) {
+  await startCheckin(row.id)
+  organizationId.value = row.organizationId
+  await loadOptions()
+  showCheckin.value = true
+  await checkinPanel.value?.search()
+  ElMessage.success('报到任务已就绪')
+}
 const customer = getDeliveryContext().mode === 'customer'
 const canSetupCatalog = hasAdminPermission('education:grade:create', 'education:class:create', 'education:course:create')
 const unwrap = response => response?.data?.content || response?.data || []
@@ -141,7 +156,7 @@ const batchRows=computed(()=>batchPreview.value?.assignments||batchPreview.value
 const load=async()=>{const r=await listAdmissionCandidates({page:page.value-1,size:size.value,organizationId:organizationId.value||undefined,...filters});rows.value=r.data?.content||[];total.value=r.data?.totalElements||0}
 const changeOrganization=async()=> {
   page.value=1
-  if (customer) await loadOptions()
+  await loadOptions()
   await load()
 }
 async function loadOptions() {
@@ -191,19 +206,9 @@ const executeBatch=async()=>{await ElMessageBox.confirm(`确认执行“${batchT
 const orgName=item=>item.organizationName||item.orgName||item.name||item.id;const organizationName=id=>orgName(organizations.value.find(x=>x.id===id)||{id})
 const majorName=id=>majors.value.find(x=>x.id===id)?.majorName||'-';const className=id=>classes.value.find(x=>x.id===id)?.className||'-';const levelName=v=>educationLevels.find(x=>x.value===v)?.label||v;const statusName=v=>admissionStatuses.find(x=>x.value===v)?.label||v;const registrationName=v=>registrationStatuses[v]||v;const statusType=v=>({ADMITTED:'warning',VERIFIED:'success',REJECTED:'danger',ENROLLED:'primary'}[v]||'info')
 onMounted(async () => {
-  if (customer) {
-    organizations.value = unwrap(await orgOptions()).filter(item => item.organizationType === 'SCHOOL')
-    if (organizations.value.length === 1) organizationId.value = organizations.value[0].id
-    await loadOptions()
-  } else {
-    const [majorsResult, classesResult, organizationsResult] = await Promise.all([
-      listEducationMajors(), listAdministrativeClasses(), orgList({ page: 0, size: 500 }),
-    ])
-    majors.value = unwrap(majorsResult)
-    classes.value = unwrap(classesResult)
-    organizations.value = unwrap(organizationsResult)
-    if (organizations.value.length === 1) organizationId.value = organizations.value[0].id
-  }
+  organizations.value = unwrap(await orgOptions()).filter(item => item.organizationType === 'SCHOOL')
+  if (organizations.value.length === 1) organizationId.value = organizations.value[0].id
+  await loadOptions()
   await load()
 })
 </script>

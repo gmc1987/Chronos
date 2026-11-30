@@ -8,4 +8,16 @@ public interface SupervisionIssueRepository extends JpaRepository<SupervisionIss
 	List<SupervisionIssue> findBySchoolIdOrderByCreateTimeDesc(String schoolId);
 	List<SupervisionIssue> findByOwnerIdOrderByCreateTimeDesc(String ownerId);
 	List<SupervisionIssue> findByRecordId(String recordId);
+
+	@org.springframework.data.jpa.repository.Query("""
+			select i from SupervisionIssue i, SupervisionRecord r, SupervisionAssignment a
+			where i.recordId = r.id and r.assignmentId = a.id and i.schoolId = :school
+			and (:term = '' or a.patrolTermCode = :term)
+			and (:status = '' or i.status = :status)
+			and (:keyword = '' or locate(lower(:keyword), lower(concat(i.title, ' ', coalesce(i.ownerId, ''),
+				' ', coalesce(a.patrolDepartmentName, '')))) > 0)
+			order by i.createTime desc, i.id
+			""")
+	org.springframework.data.domain.Page<SupervisionIssue> page(String school, String term, String keyword,
+			String status, org.springframework.data.domain.Pageable page);
 }

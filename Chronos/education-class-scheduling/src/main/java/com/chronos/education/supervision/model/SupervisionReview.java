@@ -17,5 +17,6 @@ public class SupervisionReview extends BaseEntity {
 	@Column(name = "reviewer_id", nullable = false, length = 64) private String reviewerId;
 	@Column(nullable = false, length = 16) private String decision;
 	@Column(columnDefinition = "text") private String comment;
+	@Column(name = "rectification_snapshot", columnDefinition = "text") private String rectificationSnapshot;
 	@Column(name = "reviewed_at", nullable = false) private LocalDateTime reviewedAt;
 }
