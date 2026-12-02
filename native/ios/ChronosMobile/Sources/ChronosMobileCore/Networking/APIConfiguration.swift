@@ -11,8 +11,8 @@ public struct ChronosAPIConfiguration: Sendable {
 
     public static var fromEnvironment: Self {
         #if DEBUG
-        let defaultAPI = "http://192.168.50.202:5173/api"
-        let defaultPortal = "http://192.168.50.202:5173"
+        let defaultAPI = "http://192.168.50.183:5173/api"
+        let defaultPortal = "http://192.168.50.183:5173"
         #else
         let defaultAPI = "https://api.example.invalid"
         let defaultPortal = "https://portal.example.invalid"

@@ -43,11 +43,9 @@ public final class ApplicationsScreen {
         LinearLayout page = ui.page("应用");
         query = ui.input("搜索应用", false);
         page.addView(query);
-        Button search = ui.secondaryButton("查询");
-        search.setOnClickListener(view -> render());
-        page.addView(search);
         body = ui.vertical();
         page.addView(body);
+        ui.onInputChanged(query, this::render);
         host.show(ui.scroll(page));
         loadPersonalization();
     }

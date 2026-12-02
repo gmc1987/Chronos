@@ -53,7 +53,7 @@
      }
      
      ConsumerUser u = new ConsumerUser();
-     BeanCopyUtil.copyNonNullProperties(dto, u);
+     BeanCopyUtil.copyForCreate(dto, u);
      u.setCreateTime(LocalDateTime.now());
      u.setPassword(this.passwordEncoder.encode(dto.getPassword()));
      u.setStatus(Integer.valueOf(1));
@@ -108,7 +108,7 @@
        this.consumerUserRepository.findByPhone(dto.getPhone()) != null) throw new IllegalArgumentException("phone exists");
      
      ConsumerUser u = new ConsumerUser();
-     BeanCopyUtil.copyNonNullProperties(dto, u);
+     BeanCopyUtil.copyForCreate(dto, u);
      u.setCreateTime(LocalDateTime.now());
      u.setPassword(this.passwordEncoder.encode(dto.getPassword()));
      if (u.getStatus() == null) u.setStatus(Integer.valueOf(1)); 

@@ -528,6 +528,7 @@ public class AcademicDataService {
 		if (command.getRegistrationStatus() == null || command.getRegistrationStatus().isBlank()) {
 			command.setRegistrationStatus("NOT_SUBMITTED");
 		}
+		command.setId(null);
 		return students.save(command);
 	}
 
@@ -1063,18 +1064,17 @@ public class AcademicDataService {
 		return values.isEmpty() ? List.of("__NO_EDUCATION_RESOURCE__") : values.stream().toList();
 	}
 
-	private <T> T entity(String id, T command,
+	private <T extends BaseEntity> T entity(String id, T command,
 			org.springframework.data.jpa.repository.JpaRepository<T, String> repository) {
 		if (id == null) {
+			command.setId(null);
 			return command;
 		}
 		T existing = repository.findById(id).orElseThrow(() -> new IllegalArgumentException("数据不存在"));
-		BaseEntity target = (BaseEntity) command;
-		BaseEntity source = (BaseEntity) existing;
-		target.setId(id);
+		command.setId(id);
 		// 更新 DTO 直接复用实体时保留不可变的创建审计字段。
-		target.setCreateBy(source.getCreateBy());
-		target.setCreateTime(source.getCreateTime());
+		command.setCreateBy(existing.getCreateBy());
+		command.setCreateTime(existing.getCreateTime());
 		return command;
 	}
 }

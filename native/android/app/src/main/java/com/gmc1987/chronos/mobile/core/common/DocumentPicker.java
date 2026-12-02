@@ -1,16 +1,22 @@
 package com.gmc1987.chronos.mobile.core.common;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.IOException;
 import java.util.function.Consumer;
 
-/** Coordinates the platform document picker without introducing an AndroidX dependency. */
+/** Coordinates the platform document picker and camera. */
 public final class DocumentPicker {
     private static final int OPEN_REQUEST = 4811;
     private static final int SAVE_REQUEST = 4812;
     private static final int CAMERA_REQUEST = 4813;
-    private Consumer<android.graphics.Bitmap> cameraCallback;
+    private Consumer<File> cameraCallback;
+    private File cameraFile;
     private Consumer<Uri> openCallback;
     private Consumer<Uri> saveCallback;
 
@@ -30,13 +36,25 @@ public final class DocumentPicker {
         activity.startActivityForResult(intent, OPEN_REQUEST);
     }
 
-    public void takePhoto(Activity activity, Consumer<android.graphics.Bitmap> callback) {
+    public void takePhoto(Activity activity, Consumer<File> callback) {
         try {
+            File directory = new File(activity.getCacheDir(), "asset-intake");
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                throw new IOException("无法创建照片缓存");
+            }
+            cameraFile = File.createTempFile("intake-", ".jpg", directory);
+            Uri output = FileProvider.getUriForFile(activity, activity.getPackageName() + ".asset-intake-photos", cameraFile);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, output)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("asset-intake", output));
             cameraCallback = callback;
-            activity.startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), CAMERA_REQUEST);
-        } catch (android.content.ActivityNotFoundException error) {
+            activity.startActivityForResult(intent, CAMERA_REQUEST);
+        } catch (IOException | android.content.ActivityNotFoundException | SecurityException error) {
             cameraCallback = null;
-            android.widget.Toast.makeText(activity, "设备没有可用相机，请从相册选择", android.widget.Toast.LENGTH_LONG).show();
+            if (cameraFile != null) cameraFile.delete();
+            cameraFile = null;
+            android.widget.Toast.makeText(activity, "无法打开相机，请从相册选择", android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
@@ -51,11 +69,14 @@ public final class DocumentPicker {
 
     public boolean handle(int requestCode, int resultCode, Intent data) {
         if (requestCode == CAMERA_REQUEST) {
-            Consumer<android.graphics.Bitmap> callback = cameraCallback;
+            Consumer<File> callback = cameraCallback;
+            File file = cameraFile;
             cameraCallback = null;
-            if (callback != null && resultCode == Activity.RESULT_OK && data != null && data.getExtras() != null
-                    && data.getExtras().get("data") instanceof android.graphics.Bitmap) {
-                callback.accept((android.graphics.Bitmap) data.getExtras().get("data"));
+            cameraFile = null;
+            if (file != null && callback != null && resultCode == Activity.RESULT_OK) {
+                callback.accept(file);
+            } else if (file != null) {
+                file.delete();
             }
             return true;
         }

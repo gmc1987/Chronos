@@ -59,8 +59,8 @@ INSERT INTO rbac_pack VALUES
  ('grade_read','education:score:(gradebook|scheme):view'),
  ('grade_review','education:score:review'),
  ('grade_publish','education:score:gradebook:(publish|correction:publish)'),
- ('academic_review','education:academic-program:(view|review)|education:graduation-audit:(view|approve)|education:admission:(view|review)|education:internship:(view|approve)|education:teaching:(view|review|plan:view|lesson:view)|education:(question-bank|research:result):review|education:term:view|education:term-registration:view|education:course-enrollment:view|education:score:(review|gradebook:view|scheme:view)'),
- ('education_admin','education:(term|grade|major|class|course|subject|teaching-assignment|resource:venue):(view|create|update|delete|import|template|export|manage)|education:(academic-program|term-registration|course-enrollment|graduation-audit|internship|scheduling):(view|manage)|education:term-course-plan:(view|manage|setup)|education:admission:(view|manage|import|register)|education:student:(view|create|update|import|manage)|education:teacher:business:(view|create|update|manage)|education:exam:(plan|room|invigilation):(view|create|update|delete|manage)'),
+ ('academic_review','education:academic-program:(view|review)|education:graduation-audit:(view|approve)|education:admission:(view|review)|education:internship:(view|approve)|education:teaching:(view|review|plan:view|lesson:view)|education:(question-bank|research:result):review|education:term:view|education:term-registration:view|education:course-enrollment:view|education:score:(review|gradebook:view|scheme:view)|education:student-services:(view|review)'),
+ ('education_admin','education:(term|grade|major|class|course|subject|teaching-assignment|resource:venue):(view|create|update|delete|import|template|export|manage)|education:(academic-program|term-registration|course-enrollment|graduation-audit|internship|scheduling):(view|manage)|education:term-course-plan:(view|manage|setup)|education:admission:(view|manage|import|register)|education:student:(view|create|update|import|manage)|education:teacher:business:(view|create|update|manage)|education:exam:(plan|room|invigilation):(view|create|update|delete|manage)|education:student-services:(view|manage)'),
  ('schedule_review','education:scheduling:(view|review)|education:term:view'),
  ('exam_review','education:exam:(change|suspension):approve|education:exam:plan:view|education:(term|subject|resource:venue):view'),
  ('agent_review','education:operation-agent:(view|review)'),
@@ -108,8 +108,8 @@ WITH RECURSIVE leaves AS (
     SELECT r.id role_id,m.id menu_id,m.parent_id FROM rbac_role rule
     JOIN t_role r ON r.role_code=rule.code CROSS JOIN t_menu m
     WHERE CASE rule.code
-      WHEN 'EDU_ADMIN' THEN m.path ~ '^/admin/education/(academic-lifecycle|term-course-plans|teaching-assignments|terms|grades|majors|subjects|classes|courses|classroom-management|scheduling|admissions|students|term-registrations|course-enrollments|graduation-audits|internships|teacher-personnel|exam/(plans|rooms|invigilation))$'
-      WHEN 'EDU_ACADEMIC_APPROVER' THEN m.path ~ '^/admin/education/(academic-lifecycle|admissions|graduation-audits|internships|teaching-hours|score-center)$'
+      WHEN 'EDU_ADMIN' THEN m.path ~ '^/admin/education/(academic-lifecycle|term-course-plans|teaching-assignments|terms|grades|majors|subjects|classes|courses|classroom-management|scheduling|admissions|students|term-registrations|course-enrollments|graduation-audits|student-services|internships|teacher-personnel|exam/(plans|rooms|invigilation))$'
+      WHEN 'EDU_ACADEMIC_APPROVER' THEN m.path ~ '^/admin/education/(academic-lifecycle|admissions|graduation-audits|student-services|internships|teaching-hours|score-center)$'
       WHEN 'EDU_EXAM_APPROVER' THEN m.path='/admin/education/exam/plans'
       WHEN 'EDU_SCHEDULING_REVIEWER' THEN m.path='/admin/education/scheduling'
       WHEN 'EDU_GRADE_REVIEWER' THEN m.path='/admin/education/score-center'

@@ -1,4 +1,6 @@
-import { http } from '../../api/http'
+import { createHttp, http } from '../../api/http'
+
+const inlineAnalysisHttp = createHttp({ showErrorToast: false })
 
 const qs = params => new URLSearchParams(Object.entries(params || {})
   .filter(([, value]) => value !== '' && value !== null && value !== undefined)).toString()
@@ -125,7 +127,7 @@ export const assetDifferenceAction = (id, action, payload) => http.post(`${asset
 
 export const assetStatistics = params => http.get(`/admin/facility/asset-statistics?${qs(params)}`)
 export const exportAssetStatistics = params => http.download(`/admin/facility/asset-statistics/export?${qs(params)}`)
-export const analyzeAssets = payload => http.post('/admin/facility/asset-statistics/analyze', payload)
+export const analyzeAssets = payload => inlineAnalysisHttp.post('/admin/facility/asset-statistics/analyze', payload)
 export const listAssetAnalysisPage = payload => http.post('/admin/facility/asset-statistics/analyze/page', payload)
 export const drillAssetStatistics = payload => http.post('/admin/facility/asset-statistics/drill', payload)
 export const listAssetStatisticsDetails = payload => http.post('/admin/facility/asset-statistics/drill/details', payload)

@@ -143,7 +143,7 @@ public class DictServiceImpl implements IDictService {
 	@Transactional
 	public void save(DictDTO dto) {
 		DictItem item = new DictItem();
-		BeanCopyUtil.copyNonNullProperties(dto, item);
+		BeanCopyUtil.copyForCreate(dto, item);
 		if (item.getCreateTime() == null)
 			item.setCreateTime(LocalDateTime.now());
 		this.dictRepository.save(item);
@@ -163,7 +163,7 @@ public class DictServiceImpl implements IDictService {
 			throw new IllegalArgumentException("dict not found");
 		DictItem item = opt.get();
 		String originalDictCode = item.getDictCode();
-		BeanCopyUtil.copyNonNullProperties(dto, item);
+		BeanCopyUtil.copyForUpdate(dto, item);
 		item.setLastUpdateTime(LocalDateTime.now());
 		this.dictRepository.save(item);
 		Set<String> affectedCodes = new LinkedHashSet<>();

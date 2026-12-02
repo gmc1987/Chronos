@@ -75,8 +75,11 @@ import java.util.Set;
    public void save(OrganizationDTO dto) {
      validateOrganizationType(dto.getOrganizationType());
      Organization o = new Organization();
-     BeanCopyUtil.copyNonNullProperties(dto, o);
-     if (dto.getParentOrganizationId() != null) o.setParentOrgId(organizationRepository.findById(dto.getParentOrganizationId()).orElseThrow(() -> new IllegalArgumentException("parent organization not found")));
+     BeanCopyUtil.copyForCreate(dto, o);
+     if (dto.getParentOrganizationId() != null && !dto.getParentOrganizationId().isBlank()) {
+       o.setParentOrgId(organizationRepository.findById(dto.getParentOrganizationId())
+           .orElseThrow(() -> new IllegalArgumentException("parent organization not found")));
+     }
      if (o.getRegisterTime() == null) o.setRegisterTime(LocalDateTime.now()); 
      this.organizationRepository.save(o);
      audit.log(actor(),"ORGANIZATION_CREATE","code="+o.getOrgCode()+", name="+o.getOrganizationName());
@@ -93,10 +96,14 @@ import java.util.Set;
        validateOrganizationType(dto.getOrganizationType());
      }
      if (dto.getOrgCode() != null && !dto.getOrgCode().equals(o.getOrgCode())) throw new IllegalArgumentException("机构编码创建后不允许修改");
-     BeanCopyUtil.copyNonNullProperties(dto, o);
+     BeanCopyUtil.copyForUpdate(dto, o);
      if (dto.getParentOrganizationId() != null) {
-       if (dto.getId().equals(dto.getParentOrganizationId())) throw new IllegalArgumentException("parent organization cannot be self");
-       o.setParentOrgId(organizationRepository.findById(dto.getParentOrganizationId()).orElseThrow(() -> new IllegalArgumentException("parent organization not found")));
+       String parentId = dto.getParentOrganizationId();
+       if (o.getId().equals(parentId)) {
+         throw new IllegalArgumentException("parent organization cannot be self");
+       }
+       o.setParentOrgId(parentId.isBlank() ? null : organizationRepository.findById(parentId)
+           .orElseThrow(() -> new IllegalArgumentException("parent organization not found")));
      }
      o.setLastUpdateTime(LocalDateTime.now());
      this.organizationRepository.save(o);

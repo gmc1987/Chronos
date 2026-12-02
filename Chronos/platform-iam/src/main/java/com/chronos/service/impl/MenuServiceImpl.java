@@ -56,7 +56,7 @@ public class MenuServiceImpl implements IMenuService {
 	public void save(MenuDTO dto) {
 		validateParent(null, dto.getParentId());
 		Menu m = new Menu();
-		BeanCopyUtil.copyNonNullProperties(dto, m);
+		BeanCopyUtil.copyForCreate(dto, m);
 		if (m.getCreateTime() == null)
 			m.setCreateTime(LocalDateTime.now());
 		this.menuRepository.save(m);
@@ -71,7 +71,7 @@ public class MenuServiceImpl implements IMenuService {
 			throw new IllegalArgumentException("menu not found");
 		validateParent(dto.getId(), dto.getParentId());
 		Menu m = opt.get();
-		BeanCopyUtil.copyNonNullProperties(dto, m);
+		BeanCopyUtil.copyForUpdate(dto, m);
 		this.menuRepository.save(m);
 	}
 

@@ -17,6 +17,10 @@ struct AssetIntakeView: View {
     @State private var pages = 0
     @State private var venueQuery = UUID()
     @State private var assetName = ""
+    @State private var serialNumber = ""
+    @State private var brand = ""
+    @State private var modelName = ""
+    @State private var specification = ""
     @State private var reason = ""
     @State private var quantity = 1
     @State private var clientKey = UUID()
@@ -24,6 +28,8 @@ struct AssetIntakeView: View {
     @State private var pickerItem: PhotosPickerItem?
     @State private var camera = false
     @State private var saving = false
+    @State private var recognizingLabel = false
+    @State private var recognitionHint: String?
     @State private var submitted = false
     @State private var error: String?
 
@@ -49,6 +55,23 @@ struct AssetIntakeView: View {
                     }
                     Stepper("数量 \(quantity) 件", value: $quantity, in: 1...50)
                     TextField("入库说明", text: $reason, axis: .vertical)
+                }
+                Section("设备铭牌识别") {
+                    Text("拍摄设备铭牌后可自动提取序列号、品牌、型号和规格。请复核识别结果再提交。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    TextField("设备序列号", text: $serialNumber)
+                        .textInputAutocapitalization(.characters)
+                        .onChange(of: serialNumber) { value in
+                            if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { quantity = 1 }
+                        }
+                    TextField("品牌", text: $brand)
+                    TextField("型号", text: $modelName)
+                    TextField("规格", text: $specification)
+                    if let recognitionHint { Text(recognitionHint).font(.footnote).foregroundStyle(.secondary) }
+                    Button(recognizingLabel ? "正在识别铭牌…" : "识别照片中的铭牌") {
+                        Task { await recognizeLabel() }
+                    }.disabled(photo == nil || recognizingLabel)
                 }
                 Section("存放场地") {
                     if !selection.isEmpty {
@@ -88,7 +111,7 @@ struct AssetIntakeView: View {
         .task(id: pickerItem) {
             guard let pickerItem else { return }
             if let data = try? await pickerItem.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                photo = image.jpegData(compressionQuality: 0.65)
+                setPhoto(image)
             }
         }
         .onChange(of: organization) {
@@ -97,7 +120,10 @@ struct AssetIntakeView: View {
             search()
         }
         .sheet(isPresented: $camera) {
-            IntakeCamera { image in photo = image?.jpegData(compressionQuality: 0.65); camera = false }
+            IntakeCamera { image in
+                if let image { setPhoto(image) }
+                camera = false
+            }
         }
     }
 
@@ -148,11 +174,38 @@ struct AssetIntakeView: View {
                 name: "intake.jpg", mimeType: "image/jpeg", fields: [
                     "organizationId": organization, "clientKey": clientKey.uuidString, "assetName": assetName,
                     "category": category, "source": source, "venueId": selection,
-                    "quantity": String(quantity), "reason": reason
+                    "quantity": String(quantity), "reason": reason, "serialNumber": serialNumber,
+                    "brand": brand, "modelName": modelName, "specification": specification
                 ])
             error = nil
             submitted = true
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func setPhoto(_ image: UIImage) {
+        photo = image.jpegData(compressionQuality: 0.65)
+        Task { await recognizeLabel(image) }
+    }
+
+    private func recognizeLabel() async {
+        guard let photo, let image = UIImage(data: photo) else { return }
+        await recognizeLabel(image)
+    }
+
+    private func recognizeLabel(_ image: UIImage) async {
+        guard !recognizingLabel else { return }
+        recognizingLabel = true
+        defer { recognizingLabel = false }
+        do {
+            let result = try await AssetLabelRecognitionService.recognize(in: image)
+            if !result.serialNumber.isEmpty { serialNumber = result.serialNumber }
+            if !result.brand.isEmpty { brand = result.brand }
+            if !result.modelName.isEmpty { modelName = result.modelName }
+            if !result.specification.isEmpty { specification = result.specification }
+            recognitionHint = result.hasValue ? "已自动填入可识别字段，请核对后提交。" : "未识别到明确字段，可手动填写。"
+        } catch {
+            recognitionHint = "铭牌识别失败，请手动填写或重新拍摄。"
+        }
     }
 
     private struct Organization: Decodable, Identifiable { let id: String; let organizationName: String }

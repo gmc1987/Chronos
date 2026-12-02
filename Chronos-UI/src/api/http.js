@@ -60,7 +60,7 @@ export const createHttp = (config = {}) => {
   const rejectRequest = (message, status) => {
     const description = typeof message === 'string' && message.trim() ? message : `请求失败（HTTP ${status || '网络错误'}）`
     // 所有使用公共 HTTP 客户端的页面都能看到服务端业务错误，包括未捕获异常的事件处理器。
-    ElMessage.error({ message: description, grouping: true })
+    if (cfg.showErrorToast !== false) ElMessage.error({ message: description, grouping: true })
     const error = new Error(description)
     error.status = status
     throw error

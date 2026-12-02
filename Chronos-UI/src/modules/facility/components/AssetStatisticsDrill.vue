@@ -2,11 +2,12 @@
   <el-card shadow="never" class="statistics-drill" :class="{ 'showing-details': second }">
     <template #header><strong>{{ title }}</strong></template>
     <div class="drill-controls">
-      <el-button v-if="first" @click="back">{{ second ? '返回细分分布' : '返回资产分布' }}</el-button>
+      <el-button v-if="second || (first && !initialSelection)" @click="back">{{ second ? '返回细分分布' : '返回资产分布' }}</el-button>
       <span v-if="first">{{ first.label }}<template v-if="second"> / {{ second.label }}</template></span>
       <el-radio-group v-if="!second" v-model="metric" @change="refreshBreakdown">
         <el-radio-button value="ASSET_COUNT">资产数量</el-radio-button>
         <el-radio-button value="ASSET_VALUE">资产原值</el-radio-button>
+        <el-radio-button v-if="initialMetric === 'ASSET_CATEGORY_COUNT'" value="ASSET_CATEGORY_COUNT">资产种类数</el-radio-button>
       </el-radio-group>
       <el-select v-if="first && !second" v-model="childDimension" aria-label="细分维度" style="width: 145px" @change="refreshBreakdown">
         <el-option v-for="(label, key) in childDimensions" :key="key" :value="key" :label="label" />
@@ -41,6 +42,8 @@
         </el-form-item>
         <el-button native-type="submit" type="primary">查询</el-button>
       </el-form>
+      <el-button v-if="downloadDetails" :loading="exporting" :disabled="busy || !state?.totalElements"
+        @click="exportDetails">下载当前明细 CSV</el-button>
       <el-table :data="state?.content || []" v-loading="busy" border>
         <el-table-column prop="asset_code" label="资产编号" min-width="120" />
         <el-table-column prop="asset_name" label="资产名称" min-width="150" />
@@ -71,17 +74,23 @@ import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { assetStatistics, drillAssetStatistics, listAssetStatisticsDetails } from '../api'
 import { assetDictionaryLabel } from '../assetRegistry'
+import { collectAssetPages, downloadAssetCsv } from '../assetStatisticsDownload'
 
 use([BarChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer])
 const props = defineProps({
   title: { type: String, required: true }, dimensions: { type: Object, required: true },
   dimension: { type: String, required: true }, filters: { type: Object, required: true },
   dictionary: { type: Object, required: true },
+  initialSelection: Object,
+  initialChildDimension: String,
+  initialMetric: { type: String, default: 'ASSET_COUNT' },
+  downloadDetails: Boolean,
 })
 const emit = defineEmits(['totals', 'metric-change'])
 const chartElement = ref(null)
 const first = ref(null), second = ref(null), childDimension = ref('STATUS')
-const metric = ref('ASSET_COUNT'), state = ref(null), page = ref(0), busy = ref(false)
+const metric = ref(props.initialMetric), state = ref(null), page = ref(0), busy = ref(false)
+const exporting = ref(false)
 const root = ref(null), rootBusy = ref(false)
 const detailKeyword = ref(''), appliedKeyword = ref('')
 const dictKeys = { CATEGORY: 'category', SOURCE: 'source', STATUS: 'status' }
@@ -117,7 +126,7 @@ function wrapAxisLabel(name, width) {
 
 function render() {
   if (!chart || second.value) return
-  const field = metric.value === 'ASSET_COUNT' ? 'asset_count' : 'asset_value'
+  const field = { ASSET_COUNT: 'asset_count', ASSET_CATEGORY_COUNT: 'asset_category_count', ASSET_VALUE: 'asset_value' }[metric.value]
   const names = chartRows.value.map(row => label(displayedDimension.value, row.group_label))
   const amounts = chartRows.value.map(row => Number(row[field] || 0))
   const isDistribution = ['CATEGORY', 'STATUS', 'SOURCE'].includes(displayedDimension.value) && amounts.every(n => n >= 0)
@@ -200,6 +209,18 @@ function searchDetails() {
   appliedKeyword.value = detailKeyword.value.trim()
   loadPage(1)
 }
+async function exportDetails() {
+  exporting.value = true
+  const payload = { filters: props.filters, first: first.value, second: second.value, detailKeyword: appliedKeyword.value }
+  try {
+    const rows = await collectAssetPages(async (page, size) => (await listAssetStatisticsDetails({ ...payload, page, size })).data)
+    downloadAssetCsv('资产分析明细.csv', [['资产编号', '资产名称', '学校', '归属部门', '存放场地', '资产类型', '资产状态', '资产原值（元）'],
+      ...rows.map(row => [row.asset_code, row.asset_name, row.school_name, row.department_name, row.venue_path,
+        label('CATEGORY', row.category), label('STATUS', row.status), row.asset_value])])
+  } finally {
+    exporting.value = false
+  }
+}
 function back() {
   generation++
   state.value = null
@@ -214,12 +235,17 @@ function back() {
 }
 watch(() => [props.dimension, props.filters], () => {
   generation++
-  first.value = null
+  first.value = props.initialSelection || null
   second.value = null
   state.value = null
   root.value = null
   busy.value = false
-  loadRoot()
+  if (first.value) {
+    childDimension.value = props.initialChildDimension || (props.dimension === 'STATUS' ? 'CATEGORY' : 'STATUS')
+    loadPage(1)
+  } else {
+    loadRoot()
+  }
   nextTick(() => chart?.resize())
 }, { deep: true, immediate: true })
 function refreshBreakdown() {

@@ -147,7 +147,7 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 		validateEmployeeBinding(dto.getEmployeeId(), null);
 		validatePassword(dto.getPassword());
 		AdminUser user = new AdminUser();
-		BeanCopyUtil.copyNonNullProperties(dto, user);
+		BeanCopyUtil.copyForCreate(dto, user);
 		if (user.getCreateTime() == null) {
 			user.setCreateTime(LocalDateTime.now());
 		}

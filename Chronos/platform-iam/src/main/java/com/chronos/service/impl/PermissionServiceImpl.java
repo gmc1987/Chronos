@@ -68,7 +68,7 @@
      validate(dto);
      ensureCodeAvailable(dto.getPermissionCode(), null);
      Permission p = new Permission();
-     BeanCopyUtil.copyNonNullProperties(dto, p);
+     BeanCopyUtil.copyForCreate(dto, p);
      p.setBuiltIn(false);
      if (p.getCreateTime() == null) p.setCreateTime(LocalDateTime.now()); 
      this.permissionRepository.save(p);
@@ -87,7 +87,7 @@
      }
      validate(dto);
      ensureCodeAvailable(dto.getPermissionCode(), p.getId());
-     BeanCopyUtil.copyNonNullProperties(dto, p);
+     BeanCopyUtil.copyForUpdate(dto, p);
      this.permissionRepository.save(p);
    }
  
@@ -134,7 +134,7 @@
  
  
      
-     List<Permission> permissions = dtos.stream().map(dto -> { Permission p = new Permission(); BeanCopyUtil.copyNonNullProperties(dto, p); if (p.getCreateTime() == null) p.setCreateTime(LocalDateTime.now());  return p; }).toList();
+     List<Permission> permissions = dtos.stream().map(dto -> { Permission p = new Permission(); BeanCopyUtil.copyForCreate(dto, p); if (p.getCreateTime() == null) p.setCreateTime(LocalDateTime.now());  return p; }).toList();
      this.permissionRepository.saveAll(permissions);
    }
  }

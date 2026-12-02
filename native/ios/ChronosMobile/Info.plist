@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描教师提供的一次性课堂督导核验二维码。</string>
+	<string>用于资产入库拍照、设备铭牌识别、资产盘点及课堂督导二维码核验。</string>
 	<key>CFBundleDisplayName</key>
 	<string>Chronos</string>
 	<key>CFBundleExecutable</key>

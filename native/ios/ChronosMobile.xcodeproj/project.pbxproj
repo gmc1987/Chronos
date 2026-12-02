@@ -101,6 +101,7 @@
 		750000000000000000000001 /* AssetStocktakeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000001; };
 		750000000000000000000002 /* AssetStocktakeListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000002; };
 		750000000000000000000012 /* AssetIntakeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000012; };
+		750000000000000000000013 /* AssetLabelRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000013; };
 		750000000000000000000003 /* AssetStocktakeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000003; };
 		750000000000000000000004 /* AssetStocktakeScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751000000000000000000004; };
 /* End PBXBuildFile section */
@@ -202,6 +203,7 @@
 		751000000000000000000001 /* AssetStocktakeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetStocktake/AssetStocktakeModels.swift; sourceTree = "<group>"; };
 		751000000000000000000002 /* AssetStocktakeListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetStocktake/AssetStocktakeListView.swift; sourceTree = "<group>"; };
 		751000000000000000000012 /* AssetIntakeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetIntake/AssetIntakeView.swift; sourceTree = "<group>"; };
+		751000000000000000000013 /* AssetLabelRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetIntake/AssetLabelRecognitionService.swift; sourceTree = "<group>"; };
 		751000000000000000000003 /* AssetStocktakeDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetStocktake/AssetStocktakeDetailView.swift; sourceTree = "<group>"; };
 		751000000000000000000004 /* AssetStocktakeScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/AssetStocktake/AssetStocktakeScannerView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -216,6 +218,7 @@
 				751000000000000000000003 /* AssetStocktakeDetailView.swift */,
 				751000000000000000000002 /* AssetStocktakeListView.swift */,
 				751000000000000000000012 /* AssetIntakeView.swift */,
+				751000000000000000000013 /* AssetLabelRecognitionService.swift */,
 				751000000000000000000001 /* AssetStocktakeModels.swift */,
 				741000000000000000000003 /* RepairFormView.swift */,
 				741000000000000000000004 /* RepairDetailView.swift */,
@@ -376,6 +379,7 @@
 				750000000000000000000003 /* AssetStocktakeDetailView.swift in Sources */,
 				750000000000000000000002 /* AssetStocktakeListView.swift in Sources */,
 				750000000000000000000012 /* AssetIntakeView.swift in Sources */,
+				750000000000000000000013 /* AssetLabelRecognitionService.swift in Sources */,
 				750000000000000000000001 /* AssetStocktakeModels.swift in Sources */,
 				740000000000000000000003 /* RepairFormView.swift in Sources */,
 				740000000000000000000004 /* RepairDetailView.swift in Sources */,

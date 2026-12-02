@@ -3,7 +3,7 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">192.168.50.225</domain>
         <domain includeSubdomains="false">192.168.0.104</domain>
-        <domain includeSubdomains="false">192.168.50.202</domain>
+        <domain includeSubdomains="false">192.168.50.183</domain>
         <domain includeSubdomains="false">localhost</domain>
     </domain-config>
 </network-security-config>

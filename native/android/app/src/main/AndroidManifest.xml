@@ -5,6 +5,14 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:theme="@style/AppTheme" android:label="Chronos"
         android:usesCleartextTraffic="false">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.asset-intake-photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/asset_intake_photo_paths" />
+        </provider>
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode_ui" />

@@ -122,7 +122,7 @@ public class RoleServiceImpl implements IRoleService {
 		if ("SUPER_ADMIN".equalsIgnoreCase(dto.getRoleCode())) throw new IllegalArgumentException("SUPER_ADMIN is a reserved role code");
 		dto.setBuiltIn(false);
 		Role r = new Role();
-		BeanCopyUtil.copyNonNullProperties(dto, r);
+		BeanCopyUtil.copyForCreate(dto, r);
 		if (r.getCreateTime() == null)
 			r.setCreateTime(LocalDateTime.now());
 		Set<String> menuIds = resolveMenuIds(dto);
@@ -151,7 +151,7 @@ public class RoleServiceImpl implements IRoleService {
 			dto.setRoleCode(r.getRoleCode());
 			dto.setBuiltIn(true);
 		}
-		BeanCopyUtil.copyNonNullProperties(dto, r);
+		BeanCopyUtil.copyForUpdate(dto, r);
 		r.setLastUpdateTime(LocalDateTime.now());
 		Set<String> menuIds = resolveMenuIds(dto);
 		if (menuIds != null) {

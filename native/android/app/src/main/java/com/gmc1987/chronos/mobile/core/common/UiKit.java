@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -106,6 +108,27 @@ public final class UiKit {
         params.setMargins(0, dp(6), 0, dp(6));
         input.setLayoutParams(params);
         return input;
+    }
+
+    public void onInputChanged(EditText input, Runnable action) {
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                action.run();
+            }
+            @Override public void afterTextChanged(Editable text) { }
+        });
+    }
+
+    public Button textAction(String title) {
+        Button button = button(title, BRAND, Color.TRANSPARENT, 14);
+        button.setStateListAnimator(null);
+        button.setElevation(0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(dp(44));
+        button.setPadding(dp(6), 0, dp(6), 0);
+        return button;
     }
 
     /** Creates an actually expandable text area for reasons, remarks and form descriptions. */

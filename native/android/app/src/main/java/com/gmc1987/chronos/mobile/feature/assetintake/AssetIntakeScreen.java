@@ -3,7 +3,11 @@ package com.gmc1987.chronos.mobile.feature.assetintake;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Build;
 import android.text.InputType;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -13,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.AdapterView;
+import android.view.Gravity;
 import android.view.View;
 import com.gmc1987.chronos.mobile.MainActivity;
 import com.gmc1987.chronos.mobile.core.common.AsyncRunner;
@@ -74,6 +79,7 @@ public final class AssetIntakeScreen {
     private final Runnable back;
     private final String clientKey = UUID.randomUUID().toString();
     private Bitmap photo;
+    private int recognitionVersion;
     private Option place;
     private int page;
     private int venueVersion;
@@ -88,14 +94,41 @@ public final class AssetIntakeScreen {
     }
 
     public void show() {
-        LinearLayout view = ui.page("拍照批量入库");
-        Button backButton = ui.navigationButton("‹ 返回");
-        backButton.setOnClickListener(button -> back.run());
-        view.addView(backButton);
+        host.setBackAction(back);
+        LinearLayout screen = ui.vertical();
+        screen.setBackgroundColor(UiKit.BACKGROUND);
+        LinearLayout navigation = ui.horizontal();
+        navigation.setPadding(ui.dp(12), 0, ui.dp(12), 0);
+        Button backButton = ui.textAction("‹ 返回");
+        backButton.setOnClickListener(button -> {
+            host.setBackAction(null);
+            back.run();
+        });
+        navigation.addView(backButton, new LinearLayout.LayoutParams(ui.dp(64), ui.dp(48)));
+        TextView title = ui.label("拍照批量入库", 20, UiKit.TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        navigation.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        navigation.addView(new View(activity), new LinearLayout.LayoutParams(ui.dp(64), 1));
+        screen.addView(navigation, new LinearLayout.LayoutParams(-1, ui.dp(52)));
+
+        LinearLayout view = ui.vertical();
+        view.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(28));
 
         Spinner org = spinner(view, "选择所属机构");
         EditText name = ui.input("资产名称", false);
         view.addView(name);
+        view.addView(ui.label("设备铭牌识别（可修改）", 16, UiKit.TEXT, true));
+        TextView ocrHint = ui.label("拍摄设备铭牌后，将自动识别序列号、品牌、型号和规格。", 13, UiKit.MUTED, false);
+        view.addView(ocrHint);
+        EditText serialNumber = ui.input("设备序列号", false);
+        serialNumber.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        view.addView(serialNumber);
+        EditText brand = ui.input("品牌", false);
+        view.addView(brand);
+        EditText modelName = ui.input("型号", false);
+        view.addView(modelName);
+        EditText specification = ui.input("规格", false);
+        view.addView(specification);
         Spinner category = spinner(view, "选择资产类型");
         Spinner source = spinner(view, "选择资产来源");
         EditText quantity = ui.input("资产数量（1 至 50 件）", false);
@@ -109,21 +142,25 @@ public final class AssetIntakeScreen {
         view.addView(selectedVenue);
         EditText venueQuery = ui.input("搜索场地", false);
         view.addView(venueQuery);
-        Button find = ui.secondaryButton("查询场地");
-        view.addView(find);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
         view.addView(list);
-        find.setOnClickListener(button -> {
+        Runnable searchVenues = () -> {
             page = 0;
-            venues(option(org), venueQuery.getText().toString(), list, selectedVenue);
+            venues(option(org), venueQuery.getText().toString().trim(), list, selectedVenue);
+        };
+        ui.onInputChanged(venueQuery, () -> {
+            venueQuery.removeCallbacks(searchVenues);
+            venueVersion++;
+            list.removeAllViews();
+            venueQuery.postDelayed(searchVenues, 250);
         });
         org.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View item, int position, long id) {
-                page = 0;
                 place = null;
                 selectedVenue.setText("请选择存放场地");
-                venues(option(org), venueQuery.getText().toString(), list, selectedVenue);
+                venueQuery.removeCallbacks(searchVenues);
+                searchVenues.run();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
@@ -131,19 +168,37 @@ public final class AssetIntakeScreen {
         ImageView preview = new ImageView(activity);
         preview.setAdjustViewBounds(true);
         preview.setMaxHeight((int) (180 * activity.getResources().getDisplayMetrics().density));
-        Button camera = ui.secondaryButton("拍摄资产照片");
+        LinearLayout photoActions = ui.horizontal();
+        Button camera = ui.textAction("拍摄资产照片");
         camera.setOnClickListener(button -> activity.withCameraPermission(() -> activity.documentPicker()
-                .takePhoto(activity, image -> { photo = image; preview.setImageBitmap(image); })));
-        view.addView(camera);
-        Button album = ui.secondaryButton("从相册选择");
+                .takePhoto(activity, file -> async.run(() -> {
+                    try {
+                        return image(Uri.fromFile(file));
+                    } finally {
+                        file.delete();
+                    }
+                }, image -> applyPhoto(image, preview, serialNumber, brand, modelName, specification, ocrHint), this::showError))));
+        photoActions.addView(camera, new LinearLayout.LayoutParams(0, -1, 1));
+        Button album = ui.textAction("从相册选择");
         album.setOnClickListener(button -> activity.documentPicker().openImage(activity, uri ->
-                async.run(() -> image(uri), image -> { photo = image; preview.setImageBitmap(image); }, this::showError)));
-        view.addView(album);
+                async.run(() -> image(uri), image -> applyPhoto(image, preview, serialNumber, brand, modelName, specification, ocrHint), this::showError)));
+        photoActions.addView(album, new LinearLayout.LayoutParams(0, -1, 1));
+        Button recognize = ui.textAction("识别照片中的铭牌");
+        recognize.setOnClickListener(button -> {
+            if (photo == null) {
+                android.widget.Toast.makeText(activity, "请先拍摄或选择资产照片", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            recognize(photo, serialNumber, brand, modelName, specification, ocrHint);
+        });
+        photoActions.addView(recognize, new LinearLayout.LayoutParams(0, -1, 1.3f));
+        view.addView(photoActions, new LinearLayout.LayoutParams(-1, ui.dp(56)));
         view.addView(preview);
         Button submit = ui.primaryButton("提交入库审核");
         submit.setOnClickListener(button -> {
             String count = quantity.getText().toString();
             String assetName = name.getText().toString().trim();
+            String serial = serialNumber.getText().toString().trim();
             String description = reason.getText().toString().trim();
             Option organization = option(org);
             Option kind = option(category);
@@ -152,6 +207,10 @@ public final class AssetIntakeScreen {
             if (assetName.isEmpty() || description.isEmpty() || place == null || image == null || organization.id.isEmpty()
                     || kind.id.isEmpty() || origin.id.isEmpty() || !count.matches("[1-9]|[1-4][0-9]|50")) {
                 android.widget.Toast.makeText(activity, "请填齐信息、拍摄照片并录入 1 至 50 件", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!serial.isEmpty() && !"1".equals(count)) {
+                android.widget.Toast.makeText(activity, "设备序列号对应单台资产，请将数量设为 1", android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
             Map<String, String> fields = new HashMap<>();
@@ -163,6 +222,10 @@ public final class AssetIntakeScreen {
             fields.put("source", origin.id);
             fields.put("reason", description);
             fields.put("quantity", count);
+            fields.put("serialNumber", serial);
+            fields.put("brand", brand.getText().toString().trim());
+            fields.put("modelName", modelName.getText().toString().trim());
+            fields.put("specification", specification.getText().toString().trim());
             submit.setEnabled(false);
             async.run(() -> {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -175,7 +238,8 @@ public final class AssetIntakeScreen {
             }, error -> { submit.setEnabled(true); showError(error); });
         });
         view.addView(submit);
-        host.show(ui.scroll(view));
+        screen.addView(ui.scroll(view), new LinearLayout.LayoutParams(-1, 0, 1));
+        host.show(screen);
         async.run(() -> new Options(options(http.get("/admin/organizations/options").getJSONArray("data"), "id", "organizationName", false),
                 dictionary("FACILITY_ASSET_TYPE"), dictionary("FACILITY_ASSET_SOURCE")),
                 data -> {
@@ -187,6 +251,18 @@ public final class AssetIntakeScreen {
     }
 
     private Bitmap image(Uri uri) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(activity.getContentResolver(), uri),
+                    (decoder, info, source) -> {
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                        int width = info.getSize().getWidth();
+                        int height = info.getSize().getHeight();
+                        float scale = 2600f / Math.max(width, height);
+                        if (scale < 1) {
+                            decoder.setTargetSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+                        }
+                    });
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
@@ -194,12 +270,60 @@ public final class AssetIntakeScreen {
         }
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = 1;
-        while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2000) options.inSampleSize *= 2;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2600) options.inSampleSize *= 2;
+        Bitmap image;
         try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
-            Bitmap image = BitmapFactory.decodeStream(stream, null, options);
+            image = BitmapFactory.decodeStream(stream, null, options);
             if (image == null) throw new IllegalArgumentException("无法读取照片");
+        }
+        try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
+            ExifInterface exif = new ExifInterface(stream);
+            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            Matrix transform = new Matrix();
+            switch (orientation) {
+                case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: transform.setScale(-1, 1); break;
+                case ExifInterface.ORIENTATION_FLIP_VERTICAL: transform.setScale(1, -1); break;
+                case ExifInterface.ORIENTATION_ROTATE_90: transform.setRotate(90); break;
+                case ExifInterface.ORIENTATION_ROTATE_180: transform.setRotate(180); break;
+                case ExifInterface.ORIENTATION_ROTATE_270: transform.setRotate(270); break;
+                case ExifInterface.ORIENTATION_TRANSPOSE:
+                    transform.setScale(-1, 1);
+                    transform.postRotate(270);
+                    break;
+                case ExifInterface.ORIENTATION_TRANSVERSE:
+                    transform.setScale(-1, 1);
+                    transform.postRotate(90);
+                    break;
+                default: break;
+            }
+            return transform.isIdentity() ? image
+                    : Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), transform, true);
+        } catch (java.io.IOException unsupportedExif) {
             return image;
         }
+    }
+
+    private void applyPhoto(Bitmap image, ImageView preview, EditText serialNumber, EditText brand,
+                            EditText modelName, EditText specification, TextView hint) {
+        photo = image;
+        preview.setImageBitmap(image);
+        recognize(image, serialNumber, brand, modelName, specification, hint);
+    }
+
+    private void recognize(Bitmap image, EditText serialNumber, EditText brand, EditText modelName,
+                           EditText specification, TextView hint) {
+        int version = ++recognitionVersion;
+        hint.setText("正在识别设备铭牌…");
+        AssetLabelOcr.recognize(image, result -> {
+            if (version != recognitionVersion) return;
+            if (!result.serialNumber.isEmpty()) serialNumber.setText(result.serialNumber);
+            if (!result.brand.isEmpty()) brand.setText(result.brand);
+            if (!result.modelName.isEmpty()) modelName.setText(result.modelName);
+            if (!result.specification.isEmpty()) specification.setText(result.specification);
+            hint.setText(result.hasValue() ? "已填入可识别字段，请核对后提交。" : "未识别到明确字段，可手动填写。" );
+        }, error -> {
+            if (version == recognitionVersion) hint.setText("铭牌识别失败，请手动填写或重新拍摄。");
+        });
     }
 
     private void venues(Option org, String query, LinearLayout list, TextView selected) {
@@ -213,18 +337,23 @@ public final class AssetIntakeScreen {
             return new Venues(options(data.getJSONArray("content"), "id", "name", false), data.getInt("totalPages"));
         }, data -> {
             if (version != venueVersion) return;
+            if (data.options.isEmpty()) list.addView(ui.label("没有匹配的场地", 14, UiKit.MUTED, false));
             for (Option item : data.options) {
-                Button select = ui.secondaryButton(item.label);
-                select.setOnClickListener(button -> { place = item; selected.setText(item.label); });
-                list.addView(select);
+                Button select = ui.textAction(item.label);
+                select.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                select.setOnClickListener(button -> {
+                    place = item;
+                    selected.setText(item.label);
+                });
+                list.addView(select, new LinearLayout.LayoutParams(-1, -2));
             }
             if (page > 0) {
-                Button previous = ui.secondaryButton("上一页");
+                Button previous = ui.textAction("上一页");
                 previous.setOnClickListener(button -> { page--; venues(org, query, list, selected); });
                 list.addView(previous);
             }
             if (page + 1 < data.pages) {
-                Button next = ui.secondaryButton("下一页");
+                Button next = ui.textAction("下一页");
                 next.setOnClickListener(button -> { page++; venues(org, query, list, selected); });
                 list.addView(next);
             }

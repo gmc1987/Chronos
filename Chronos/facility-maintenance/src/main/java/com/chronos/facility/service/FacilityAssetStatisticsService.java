@@ -36,9 +36,10 @@ public class FacilityAssetStatisticsService {
 	public record Summary(Map<String,Object> totals, PageView<Map<String,Object>> groups) {}
 	public record Drill(Dimension dimension, String key) {}
 	private record QueryScope(String sql, MapSqlParameterSource args) {}
-	public enum SortMetric { ASSET_COUNT, ASSET_VALUE }
+	public enum SortMetric { ASSET_COUNT, ASSET_CATEGORY_COUNT, ASSET_VALUE }
 	private static final String COUNTS = """
 			count(*) AS asset_count,coalesce(sum(asset_value),0) AS asset_value,
+			count(DISTINCT nullif(btrim(category),'')) AS asset_category_count,
 			count(*) FILTER (WHERE status='IN_SERVICE') AS in_service,
 			count(*) FILTER (WHERE status='UNDER_REPAIR') AS in_repair,
 			count(*) FILTER (WHERE status='RETIRED') AS retired,
@@ -184,7 +185,13 @@ public class FacilityAssetStatisticsService {
 		long offset = (long) number * limit;
 		args.addValue("offset", offset).addValue("limit", Math.max(0, Math.min(limit, groupCount - offset)));
 		// Column and direction come from server-side choices, and filters remain bound parameters.
-		String order = (sort == SortMetric.ASSET_VALUE ? "asset_value" : "asset_count") + (ascending ? " ASC" : " DESC");
+		String orderColumn = switch (sort) {
+			case ASSET_CATEGORY_COUNT -> "asset_category_count";
+			case ASSET_VALUE -> "asset_value";
+			case ASSET_COUNT -> "asset_count";
+			case null -> "asset_count";
+		};
+		String order = orderColumn + (ascending ? " ASC" : " DESC");
 		var groups = jdbc.queryForList(scoped + " SELECT group_key,min(group_label) AS group_label,"
 				+ "second_key,min(second_label) AS second_label," + COUNTS
 				+ " FROM scoped GROUP BY group_key,second_key ORDER BY " + order

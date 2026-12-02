@@ -149,8 +149,13 @@ public class FacilityAssetLifecycleService {
 		return request;
 	}
 
+	/**
+	 * Mobile photographed intake. OCR values remain editable client-side and only become
+	 * asset-card data after the normal acquisition approval completes.
+	 */
 	public record MobileIntake(String organizationId, UUID clientKey, String assetName, String category, String source,
-			String venueId, String locationRemark, Integer quantity, String reason) { }
+			String venueId, String locationRemark, Integer quantity, String reason, String serialNumber,
+			String brand, String modelName, String specification) { }
 
 	@Transactional
 	public String submitMobile(MobileIntake form, MultipartFile photo, Authentication actor) {
@@ -165,6 +170,10 @@ public class FacilityAssetLifecycleService {
 		String source = required(form.source(), 64, "资产来源");
 		String venue = required(form.venueId(), 64, "存放场地");
 		String reason = required(form.reason(), 2000, "入库说明");
+		String serialNumber = optional(form.serialNumber(), 128);
+		if (serialNumber != null && form.quantity() > 1) {
+			throw new IllegalArgumentException("设备序列号对应单台资产，请将数量设为 1 后提交");
+		}
 		// Reserve the client key in the same transaction as starting the review.
 		jdbc.update("""
 				INSERT INTO fm_asset_mobile_intake(requested_by,client_key,organization_id)
@@ -185,7 +194,10 @@ public class FacilityAssetLifecycleService {
 			var details = new com.chronos.facility.model.FacilityAssetDetails();
 			details.setVenueId(venue);
 			details.setLocationRemark(optional(form.locationRemark(), 300));
-			batch.add(new AssetCommand(prefix + "-" + index, name, category, null, organization, null,
+			details.setBrand(optional(form.brand(), 128));
+			details.setModelName(optional(form.modelName(), 128));
+			details.setSpecification(optional(form.specification(), 300));
+			batch.add(new AssetCommand(prefix + "-" + index, name, category, serialNumber, organization, null,
 					null, null, "IN_SERVICE", source, details));
 		}
 		var request = new Request(ACQUIRE, organization, null, null, "拍照批量入库 · " + name, reason,

@@ -411,7 +411,6 @@ load()
 :deep(.dark-drawer .el-drawer__body) {
   color: #fff;
 }
-:deep(.dark-dialog .el-dialog__header),
 :deep(.dark-dialog .el-dialog__body),
 :deep(.dark-dialog .el-dialog__footer) {
   background: #0f1322;

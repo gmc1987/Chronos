@@ -20,22 +20,8 @@
         <div v-if="lastQuestion" class="analysis-result">
           <p>{{ lastQuestion }}</p>
           <el-alert v-if="clarification" :title="clarification" type="info" :closable="false" />
-          <template v-else-if="summary">
-            <p>{{ scopeLabel }} · {{ filterLabel }} · 占比按筛选范围总量计算</p>
-            <p>{{ totalLabel }}</p>
-            <el-table v-if="intent.dimensions.length" :data="summary.groups.content" v-loading="busy" border>
-              <el-table-column v-for="(dimension, index) in intent.dimensions" :key="dimension"
-                :label="dimensionLabels[dimension]" min-width="145">
-                <template #default="{ row }">{{ groupLabel(dimension, index ? row.second_label : row.group_label) }}</template>
-              </el-table-column>
-              <el-table-column v-for="metric in intent.metrics" :key="metric" :label="metricLabels[metric]" min-width="130">
-                <template #default="{ row }">{{ value(metric, row) }}</template>
-              </el-table-column>
-            </el-table>
-            <el-pagination v-if="intent.dimensions.length" :current-page="summary.groups.number + 1" :page-size="10"
-              :total="summary.groups.totalElements" :disabled="busy" layout="total, prev, pager, next"
-              class="asset-pagination" @current-change="loadPage" />
-          </template>
+          <el-alert v-else-if="feedback" :title="feedback" :type="failed ? 'error' : 'info'" :closable="false" />
+          <el-button v-else-if="result" link type="primary" @click="resultOpen = true">查看分析结果</el-button>
         </div>
       </div>
       <div class="analysis-actions">
@@ -43,59 +29,34 @@
         <el-button native-type="submit" type="primary" :loading="busy" :disabled="!question.trim()">开始分析</el-button>
       </div>
     </el-form>
+    <AssetAnalysisResult v-if="result" :key="result.version" v-model="resultOpen"
+      :result="result" :dictionary="dictionary" />
   </el-card>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { listKnowledgeBases } from '../../../api/admin'
 import { hasAdminPermission } from '../../../store/auth'
-import { assetDictionaryLabel } from '../assetRegistry'
-import { analyzeAssets, listAssetAnalysisPage } from '../api'
+import { analyzeAssets } from '../api'
+import AssetAnalysisResult from './AssetAnalysisResult.vue'
 
 const props = defineProps({ organizationId: String, dictionary: { type: Object, required: true } })
 const question = ref(''), lastQuestion = ref(''), clarification = ref('')
-const intent = ref(null), summary = ref(null), knowledgeBaseId = ref(''), bases = ref([]), busy = ref(false)
+const feedback = ref(''), failed = ref(false)
+const intent = ref(null), result = ref(null), resultOpen = ref(false)
+const knowledgeBaseId = ref(''), bases = ref([]), busy = ref(false)
 let generation = 0
-const metricLabels = {
-  COUNT: '资产数量', ORIGINAL_VALUE: '资产原值（元）', COUNT_SHARE: '数量占比', VALUE_SHARE: '原值占比',
-}
-const dimensionLabels = { SCHOOL: '学校', DEPARTMENT: '部门', VENUE: '存放场地', CATEGORY: '资产类型', SOURCE: '资产来源', STATUS: '资产状态' }
-const dictionaryKeys = { CATEGORY: 'category', SOURCE: 'source', STATUS: 'status' }
-const scopeLabel = computed(() => props.organizationId ? '按看板所选机构统计' : '按账号授权范围统计')
-const filterLabel = computed(() => {
-  const labels = ['category', 'source', 'status'].filter(key => intent.value?.[key])
-    .map(key => assetDictionaryLabel(props.dictionary, key, intent.value[key]))
-  if (intent.value?.keyword) labels.push(intent.value.keyword)
-  return labels.length ? labels.join(' / ') : '全部资产'
-})
-const totalLabel = computed(() => {
-  if (!summary.value) return ''
-  const metrics = intent.value.metrics
-  const totals = summary.value.totals
-  const parts = []
-  if (metrics.includes('COUNT') || metrics.includes('COUNT_SHARE')) parts.push('共 ' + totals.asset_count + ' 件')
-  if (metrics.includes('ORIGINAL_VALUE') || metrics.includes('VALUE_SHARE')) parts.push('原值合计 ' + money(totals.asset_value) + ' 元')
-  return parts.join('，')
-})
-const money = amount => Number(amount ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const groupLabel = (dimension, label) => label
-  ? (dictionaryKeys[dimension] ? assetDictionaryLabel(props.dictionary, dictionaryKeys[dimension], label) : label)
-  : '未填写'
-
-function value(metric, row) {
-  if (metric === 'COUNT') return row.asset_count
-  if (metric === 'ORIGINAL_VALUE') return money(row.asset_value)
-  const key = metric === 'COUNT_SHARE' ? 'asset_count' : 'asset_value'
-  const denominator = Number(summary.value.totals[key])
-  return denominator === 0 ? '—' : (100 * Number(row[key]) / denominator).toFixed(2) + '%'
-}
 
 async function ask() {
   if (busy.value || !question.value.trim()) return
   const current = ++generation
   busy.value = true
   const text = question.value.trim()
+  resultOpen.value = false
+  result.value = null
+  feedback.value = ''
+  failed.value = false
   try {
     const contextualQuestion = clarification.value && lastQuestion.value
       ? '上轮问题：' + lastQuestion.value + '\n补充：' + text
@@ -108,26 +69,25 @@ async function ask() {
     lastQuestion.value = text
     question.value = ''
     clarification.value = data.intent.clarification || ''
-    summary.value = data.summary
-    if (data.summary) intent.value = data.intent
-  } catch {
-    // The shared HTTP client displays the service error.
-  } finally {
-    if (current === generation) busy.value = false
-  }
-}
-
-async function loadPage(page) {
-  if (busy.value || !summary.value) return
-  const current = ++generation
-  busy.value = true
-  try {
-    const { data } = await listAssetAnalysisPage({
-      intent: intent.value, organizationId: props.organizationId || undefined, page: page - 1, size: 10,
-    })
-    if (current === generation) summary.value = data
-  } catch {
-    // The shared HTTP client displays the service error.
+    if (clarification.value) return
+    if (!data.summary) {
+      feedback.value = '服务未返回统计结果，请重试。'
+      failed.value = true
+      return
+    }
+    intent.value = data.intent
+    if (Number(data.summary.totals.asset_count) === 0) {
+      feedback.value = '当前机构和筛选条件下未查到资产。'
+      return
+    }
+    result.value = { ...data, question: text, dashboardOrganizationId: props.organizationId, version: current }
+    resultOpen.value = true
+  } catch (error) {
+    if (current !== generation) return
+    lastQuestion.value = text
+    clarification.value = ''
+    feedback.value = error?.message || '资产统计请求失败，请稍后重试。'
+    failed.value = true
   } finally {
     if (current === generation) busy.value = false
   }
@@ -138,9 +98,12 @@ function reset() {
   busy.value = false
   lastQuestion.value = ''
   clarification.value = ''
+  feedback.value = ''
+  failed.value = false
+  resultOpen.value = false
   question.value = ''
   intent.value = null
-  summary.value = null
+  result.value = null
 }
 
 watch(() => props.organizationId, reset)

@@ -553,7 +553,6 @@ loadUsage()
   margin: 18px 0 10px;
   font-weight: 600;
 }
-:deep(.dark-dialog .el-dialog__header),
 :deep(.dark-dialog .el-dialog__body),
 :deep(.dark-dialog .el-dialog__footer) {
   background: #0f1322;
