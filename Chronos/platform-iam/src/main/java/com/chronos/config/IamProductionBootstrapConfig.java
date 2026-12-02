@@ -37,7 +37,8 @@ public class IamProductionBootstrapConfig {
             PasswordEncoder passwordEncoder,
             @Value("${CHRONOS_BOOTSTRAP_ADMIN_USERNAME:}") String bootstrapUsername,
             @Value("${CHRONOS_BOOTSTRAP_ADMIN_PASSWORD:}") String bootstrapPassword,
-            @Value("${CHRONOS_BOOTSTRAP_ADMIN_DISPLAY_NAME:系统管理员}") String bootstrapDisplayName) {
+            @Value("${CHRONOS_BOOTSTRAP_ADMIN_DISPLAY_NAME:系统管理员}") String bootstrapDisplayName,
+            @Value("${chronos.iam.initialize-shared-catalog:true}") boolean initializeSharedCatalog) {
         return args -> {
             // ApplicationRunner 返回的 lambda 不经过当前配置类的事务代理。
             // 显式包裹事务，确保角色的 menus 懒加载集合在整个迁移过程中始终绑定 Session。
@@ -50,7 +51,7 @@ public class IamProductionBootstrapConfig {
                         bootstrapUsername,
                         bootstrapPassword,
                         bootstrapDisplayName);
-                migrate(
+                if (initializeSharedCatalog) migrate(
                         users,
                         roles,
                         permissions,

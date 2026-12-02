@@ -23,12 +23,12 @@
               <el-form-item v-if="dataScopeType === 'CUSTOM_ORGANIZATION'" label="指定机构"><el-select v-model="customOrganizationIds" multiple filterable style="width:100%" placeholder="请选择机构"><el-option v-for="item in organizations" :key="item.id" :label="item.organizationName || item.name" :value="item.id" /></el-select></el-form-item>
               <el-form-item v-if="dataScopeType === 'CUSTOM_DEPARTMENT'" label="指定部门"><el-select v-model="customDepartmentIds" multiple filterable style="width:100%" placeholder="请选择部门"><el-option v-for="item in departments" :key="item.id" :label="item.organizationUnitName || item.unitName || item.name" :value="item.id" /></el-select></el-form-item>
               <el-form-item v-if="dataScopeType === 'CUSTOM_EMPLOYEE'" label="指定员工"><EmployeeOrganizationSelect v-model="employeeOrganizationId" :organizations="employeeOrganizations" /><el-select :disabled="!employeeOrganizationId" v-model="customEmployeeIds" multiple filterable style="width:100%" placeholder="请选择员工"><el-option v-for="item in employeeRows" :key="item.id" :label="item.employeeName || item.name" :value="item.id" /></el-select></el-form-item>
-              <el-form-item v-if="dataScopeType === 'CUSTOM_EDUCATION_CLASS'" label="指定班级">
+              <el-form-item v-if="isEducation && dataScopeType === 'CUSTOM_EDUCATION_CLASS'" label="指定班级">
                 <el-select v-model="customClassIds" multiple filterable style="width:100%" placeholder="请选择班级">
                   <el-option v-for="item in educationClasses" :key="item.id" :label="item.className" :value="item.id" />
                 </el-select>
               </el-form-item>
-              <el-form-item v-if="dataScopeType === 'CUSTOM_EDUCATION_GRADE'" label="指定年级">
+              <el-form-item v-if="isEducation && dataScopeType === 'CUSTOM_EDUCATION_GRADE'" label="指定年级">
                 <el-select v-model="customGradeIds" multiple filterable style="width:100%" placeholder="请选择年级">
                   <el-option v-for="item in educationGrades" :key="item.id" :label="item.gradeName" :value="item.id" />
                 </el-select>
@@ -48,7 +48,9 @@ import { nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listRoles, roleDetail, menuTree, permissions, updateRole, orgList, organizationUnits } from '../api'
 import { listAdministrativeClasses, listEducationGradeOptions } from '../../../api/admin'
+import { industryContext } from '../../../industries/core'
 
+const isEducation = industryContext.code === 'EDUCATION'
 const roles = ref([]), roleTotal = ref(0), rolePage = ref(1), roleSize = ref(10), currentRoleId = ref(''), activeTab = ref('menu'), menuTreeRef = ref(null), menuTreeData = ref([])
 const actionPermissionIds = ref(new Set()), workflowPermissions = ref([]), workflowPermissionIds = ref([])
 const { organizationId: employeeOrganizationId, organizations: employeeOrganizations,
@@ -87,20 +89,21 @@ const loadCatalogs = async () => {
     loadPermissionCatalog('DATA'),
     orgList({ page: 0, size: 500 })
   ])
-  // 班级、年级属于教育行业扩展资源。医院模板没有对应接口时，
-  // 不能因此阻断菜单权限、流程权限和通用数据权限的授权页面。
-  const [classResult, gradeResult] = await Promise.allSettled([
+  // 仅教育启动包提供班级和年级接口。
+  const [classResult, gradeResult] = isEducation ? await Promise.allSettled([
     listAdministrativeClasses(),
     listEducationGradeOptions()
-  ])
+  ]) : []
   actionPermissionIds.value = new Set(actions.map((item) => item.id))
   workflowPermissions.value = workflows
-  dataScopeTypes.value = dataScopes.map((item) => ({ label: item.permissionName, value: item.scopeType }))
+  dataScopeTypes.value = dataScopes
+    .filter((item) => isEducation || !item.scopeType?.includes('EDUCATION'))
+    .map((item) => ({ label: item.permissionName, value: item.scopeType }))
   organizations.value = orgRes?.data?.content || orgRes?.data || []
-  educationClasses.value = classResult.status === 'fulfilled'
+  educationClasses.value = classResult?.status === 'fulfilled'
     ? classResult.value?.data?.content || classResult.value?.data || []
     : []
-  educationGrades.value = gradeResult.status === 'fulfilled'
+  educationGrades.value = gradeResult?.status === 'fulfilled'
     ? gradeResult.value?.data?.content || gradeResult.value?.data || []
     : []
   menuTreeData.value = mapMenus(menusRes?.data || [], actions)

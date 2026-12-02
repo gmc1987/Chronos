@@ -33,6 +33,9 @@
 		<module>platform-industry</module>
 		<module>industry-hospital-template</module>
 		<module>industry-education-template</module>
+		<module>industry-catering-template</module>
+		<module>catering-tenancy</module>
+		<module>catering-app</module>
 		<module>education-class-scheduling</module>
 		<module>education-operation-agent</module>
 		<module>hospital-oa</module>

@@ -13,6 +13,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.util.DisconnectedClientHelper;
 
 /** 所有行业应用统一返回结构化错误，避免异常转发被安全链误映射为 403。 */
@@ -39,6 +40,11 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ResultData<String>> handleIllegalArgument(
 			IllegalArgumentException exception) {
 		return ResponseEntity.badRequest().body(error("400", exception.getMessage()));
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity<ResultData<String>> handleResourceNotFound(NoResourceFoundException exception) {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("404", "请求的资源不存在"));
 	}
 
 	/**

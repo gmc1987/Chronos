@@ -1,0 +1,39 @@
+server:
+  port: ${CHRONOS_CATERING_PORT:8080}
+spring:
+  config:
+    import:
+      - optional:file:./Chronos/catering-app/.env.catering.local[.properties]
+      - optional:file:./catering-app/.env.catering.local[.properties]
+      - optional:file:./.env.catering.local[.properties]
+  application:
+    name: ChronosCatering
+  datasource:
+    url: ${CHRONOS_CATERING_DB_URL:jdbc:postgresql://localhost:5432/ChronosCateringDB}
+    username: ${CHRONOS_CATERING_DB_USERNAME:Chronos}
+    password: ${CHRONOS_CATERING_DB_PASSWORD:Chronos123}
+  jpa:
+    hibernate:
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+      ddl-auto: update
+    open-in-view: false
+  flyway:
+    locations: classpath:db/catering
+  data:
+    redis:
+      host: ${CHRONOS_CATERING_REDIS_HOST:localhost}
+      port: ${CHRONOS_CATERING_REDIS_PORT:6379}
+      database: ${CHRONOS_CATERING_REDIS_DB:5}
+security:
+  jwt:
+    secret: ${CHRONOS_CATERING_JWT_SECRET}
+    expiration-ms: ${CHRONOS_JWT_EXPIRATION_MS:3600000}
+    refresh-token-expiration-ms: ${CHRONOS_JWT_REFRESH_EXPIRATION_MS:604800000}
+chronos:
+  iam:
+    initialize-shared-catalog: false
+  industry:
+    active: CATERING
+  security:
+    encryption-key: ${CHRONOS_CATERING_ENCRYPTION_KEY}

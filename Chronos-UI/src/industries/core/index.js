@@ -2,10 +2,12 @@ import { computed, reactive } from 'vue'
 import { http } from '../../api/http'
 import { educationIndustry } from '../education'
 import { hospitalIndustry } from '../hospital'
+import { cateringIndustry } from '../catering'
 
 const packagedIndustries = new Map([
   [hospitalIndustry.code, hospitalIndustry],
   [educationIndustry.code, educationIndustry],
+  [cateringIndustry.code, cateringIndustry],
 ])
 
 const buildIndustry = String(import.meta.env.VITE_CHRONOS_INDUSTRY || 'HOSPITAL').toUpperCase()

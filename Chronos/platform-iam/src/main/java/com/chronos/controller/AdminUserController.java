@@ -36,13 +36,13 @@ public class AdminUserController {
 
 	@GetMapping({ "/list" })
 	@PreAuthorize("@iamAuthorization.any(authentication, 'iam:user:view','iam:user:manage')")
-	public ResultData<PageView<AdminUser>> list(AdminUserDTO dto, @RequestParam(defaultValue = "0") int page,
+	public ResultData<PageView<AdminUserVO>> list(AdminUserDTO dto, @RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "10") int size, Authentication authentication) {
 		PageRequest pageRequest = boundedPage(page, size);
-		PageView<AdminUser> users = PageView.from(
+		PageView<AdminUserVO> users = PageView.from(
 				this.adminUserService.pageUsers(dto, (Pageable) pageRequest,
 						dataScope.visibleOrganizationIds(authentication)));
-		return ResultData.<PageView<AdminUser>>builder().code("200").msg("success").data(users).build();
+		return ResultData.<PageView<AdminUserVO>>builder().code("200").msg("success").data(users).build();
 	}
 
 	private PageRequest boundedPage(int page, int size) {

@@ -27,6 +27,7 @@ const menuItems = ref([])
 
 const mapAdminPath = (path) => {
   if (!path) return ''
+  if (path === '/catering' || path.startsWith('/catering/')) return path
   if (path.startsWith('/admin') || path.startsWith('/portal/')) return path
   if (path.startsWith('/system')) return path.replace('/system', '/admin')
   if (path.startsWith('/organization')) return path.replace('/organization', '/admin/organizations')

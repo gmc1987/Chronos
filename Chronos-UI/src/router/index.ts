@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AdminLayout from '../app/layout/AdminLayout.vue'
 import { getAdminRoles, getDeliveryContext, hasAdminPermission, isAdminAuthed, mustChangeAdminPassword } from '../store/auth'
 import PortalLayout from '../app/layout/PortalLayout.vue'
-import { packagedIndustryRoutes } from '../industries/core'
+import { industryContext, packagedIndustryRoutes } from '../industries/core'
 
 // 页面按路由拆包，避免登录页一次下载整个管理后台和行业模块。
 const AdminLogin = () => import('../app/pages/AdminLogin.vue')
@@ -124,6 +124,7 @@ const router = createRouter({
     { path: '/', redirect: '/portal' },
     { path: '/admission-checkin', name: 'public-admission-checkin', component: () => import('../modules/education/pages/PublicAdmissionCheckin.vue') },
     { path: '/login', name: 'portal-login', component: PortalLogin },
+    { path: '/catering', name: 'catering-workspace', component: () => import('../industries/catering/CateringWorkspace.vue') },
     {
       path: '/portal',
       component: PortalLayout,
@@ -301,6 +302,16 @@ const router = createRouter({
 router.beforeEach((to) => {
   if (to.path === '/account/change-password' && !isAdminAuthed()) return '/login'
   if (isAdminAuthed() && mustChangeAdminPassword() && to.path !== '/account/change-password') return '/account/change-password'
+  if (to.name === 'catering-workspace') {
+    if (industryContext.code !== 'CATERING') return '/portal'
+    return isAdminAuthed() ? true : '/login'
+  }
+  if (industryContext.code === 'CATERING' && (to.path.startsWith('/portal')
+      || (to.path === '/admin/login' && isAdminAuthed())
+      || (to.path.startsWith('/admin/') && to.path !== '/admin/login' && isAdminAuthed()
+        && !getAdminRoles().some((role: { roleCode: string }) => role.roleCode === 'SUPER_ADMIN')))) {
+    return isAdminAuthed() ? '/catering' : '/login'
+  }
   if (isAdminAuthed()) {
     const delivery = getDeliveryContext()
     if (delivery.mode === 'customer' && to.name === 'admin-ai-models'

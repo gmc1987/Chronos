@@ -1,0 +1,19 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>com.chronos</groupId><artifactId>chronos-platform</artifactId><version>0.1.0-SNAPSHOT</version></parent>
+  <artifactId>catering-app</artifactId>
+  <dependencies>
+    <dependency><groupId>com.chronos</groupId><artifactId>industry-catering-template</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.chronos</groupId><artifactId>catering-tenancy</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-flyway</artifactId></dependency>
+    <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId><scope>runtime</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin>
+      <groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId>
+      <configuration><skip>false</skip><mainClass>com.chronos.CateringApplication</mainClass></configuration>
+    </plugin>
+  </plugins></build>
+</project>

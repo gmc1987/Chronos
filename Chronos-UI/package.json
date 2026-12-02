@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:catering": "vite --mode catering --port 5174 --strictPort",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "test:score-center-analysis": "node scripts/score-center-analysis-contract.mjs",

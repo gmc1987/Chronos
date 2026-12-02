@@ -10,6 +10,7 @@ const isValidToken = (token) => !!token && token !== 'undefined' && token !== 'n
 
 const adminPathPrefixes = [
   '/admin/',
+  '/catering/',
   '/auth/',
   '/ai-model/',
   '/agent/',

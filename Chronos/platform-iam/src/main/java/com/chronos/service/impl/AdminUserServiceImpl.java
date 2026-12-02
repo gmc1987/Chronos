@@ -1,6 +1,5 @@
 package com.chronos.service.impl;
 
-import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Optional;
@@ -43,11 +42,11 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 	@Autowired private IRefreshTokenService refreshTokenService;
 	@Autowired private UserRoleAssignmentService roleAssignments;
 
-	public Page<AdminUser> pageUsers(AdminUserDTO dto, Pageable pageable) {
+	public Page<AdminUserVO> pageUsers(AdminUserDTO dto, Pageable pageable) {
 		return pageUsers(dto, pageable, null);
 	}
 
-	public Page<AdminUser> pageUsers(AdminUserDTO dto, Pageable pageable, Set<String> allowedOrganizationIds) {
+	public Page<AdminUserVO> pageUsers(AdminUserDTO dto, Pageable pageable, Set<String> allowedOrganizationIds) {
 		AdminUserDTO criteria = dto == null ? new AdminUserDTO() : dto;
 		String username = trimToNull(criteria.getUsername());
 		String email = trimToNull(criteria.getEmail());
@@ -91,7 +90,7 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 			}
 			return builder.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
 		};
-		return this.adminUserRepository.findAll(specification, pageable);
+		return this.adminUserRepository.findAll(specification, pageable).map(this::toUserSummary);
 	}
 
 	private String trimToNull(String value) {
@@ -101,42 +100,43 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 		return value.trim();
 	}
 
-	public AdminUserVO getUserById(String id) {
-		Optional<AdminUser> opt = this.adminUserRepository.findById(id);
-		if (!opt.isPresent())
-			return null;
-		AdminUser u = opt.get();
+	private AdminUserVO toUserSummary(AdminUser user) {
 		AdminUserVO vo = AdminUserVO.builder().build();
-		BeanUtils.copyProperties(u, vo);
+		BeanUtils.copyProperties(user, vo, "roles");
+		return vo;
+	}
 
-		if (u.getRoles() != null) {
-			Set<Role> roles = u.getRoles();
+	@Transactional(readOnly = true)
+	public AdminUserVO getUserById(String id) {
+		return adminUserRepository.findById(id).map(this::toUserDetail).orElse(null);
+	}
+
+	private AdminUserVO toUserDetail(AdminUser user) {
+		AdminUserVO vo = toUserSummary(user);
+
+		if (user.getRoles() != null) {
 			Set<RoleVO> roleVos = new HashSet<>();
-			for (Role r : roles) {
+			for (Role r : user.getRoles()) {
 				RoleVO rvo = RoleVO.builder().id(r.getId()).roleName(r.getRoleName()).roleCode(r.getRoleCode())
 						.status(r.getStatus()).builtIn(r.getBuiltIn()).description(r.getDescription()).build();
 				roleVos.add(rvo);
 			}
 
-			try {
-				Field f = AdminUserVO.class.getDeclaredField("roles");
-				f.setAccessible(true);
-				f.set(vo, roleVos);
-			} catch (Exception exception) {
-			}
+			vo.setRoles(roleVos);
 		}
-		vo.setManualRoleIds(roleAssignments.manualRoleIds(u.getId()));
+		vo.setManualRoleIds(roleAssignments.manualRoleIds(user.getId()));
 
 		return vo;
 	}
 
+	@Transactional(readOnly = true)
 	public AdminUserVO getUserByEmployeeId(String employeeId) {
 		Optional<AdminUser> user = adminUserRepository.findByEmployeeId(employeeId);
 		if (user.isEmpty()) {
 			user = employeeRepository.findByEmployeeCode(employeeId)
 					.flatMap(employee -> adminUserRepository.findByEmployeeId(employee.getId()));
 		}
-		return user.map(value -> getUserById(value.getId())).orElse(null);
+		return user.map(this::toUserDetail).orElse(null);
 	}
 
 	@Transactional

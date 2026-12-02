@@ -50,20 +50,20 @@ public class RoleServiceImpl implements IRoleService {
 	@Autowired private IRefreshTokenService refreshTokenService;
 	@Autowired private IAuditLogService auditLogService;
 
-	public Page<Role> pageRoles(RoleDTO dto, Pageable pageable) {
-		return this.roleRepository.findAll(pageable);
+	public Page<RoleVO> pageRoles(RoleDTO dto, Pageable pageable) {
+		return roleRepository.findAll(pageable).map(this::toRoleVO);
 	}
 
 	public RoleVO getRoleById(String id) {
-		Optional<Role> opt = this.roleRepository.findById(id);
-		if (!opt.isPresent())
-			return null;
-		Role r = opt.get();
-		RoleVO vo = RoleVO.builder().id(r.getId()).roleName(r.getRoleName()).roleCode(r.getRoleCode())
-				.status(r.getStatus()).builtIn(r.getBuiltIn()).description(r.getDescription()).build();
-		return vo;
+		return roleRepository.findById(id).map(this::toRoleVO).orElse(null);
 	}
 
+	private RoleVO toRoleVO(Role r) {
+		return RoleVO.builder().id(r.getId()).roleName(r.getRoleName()).roleCode(r.getRoleCode())
+				.status(r.getStatus()).builtIn(r.getBuiltIn()).description(r.getDescription()).build();
+	}
+
+	@Transactional(readOnly = true)
 	public RoleDetailVO getRoleDetail(String id) {
 		Optional<Role> opt = roleRepository.findById(id);
 		if (opt.isEmpty()) {

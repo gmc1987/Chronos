@@ -3,6 +3,7 @@ package com.chronos.config;
 import java.util.List;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import com.chronos.Idao.IPortalApplicationRepository;
@@ -11,6 +12,7 @@ import com.chronos.model.pojo.PortalApplication;
 import com.chronos.model.pojo.PortalWidget;
 
 @Configuration
+@ConditionalOnProperty(name = "chronos.iam.initialize-shared-catalog", havingValue = "true", matchIfMissing = true)
 public class PortalSeedConfig {
     @Bean
     ApplicationRunner portalDefaults(IPortalApplicationRepository applications, IPortalWidgetRepository widgets) {

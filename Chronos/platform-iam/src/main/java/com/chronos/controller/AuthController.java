@@ -77,6 +77,7 @@ public class AuthController {
 	private IAuditLogService auditLogService;
 
 	@GetMapping("/navigation")
+	@Transactional(readOnly = true)
 	public ResultData<List<MenuVO>> navigation(Authentication authentication) {
 		AdminUser user = authentication == null ? null : adminUserRepository.findByUsername(authentication.getName());
 		if (user == null) throw new IllegalArgumentException("user not found");
