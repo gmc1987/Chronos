@@ -19,6 +19,8 @@ import org.mockito.ArgumentCaptor;
 
 import com.chronos.Idao.IAdminUserRepository;
 import com.chronos.Idao.IEmployeeRepository;
+import com.chronos.Idao.IEmployeeAssignmentRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IRoleRepository;
 import com.chronos.facility.dao.MaintenanceLedgerRepository;
@@ -40,6 +42,8 @@ import com.chronos.file.dao.ManagedFileRepository;
 import com.chronos.file.service.ManagedFileService;
 import com.chronos.model.pojo.AdminUser;
 import com.chronos.model.pojo.Employee;
+import com.chronos.model.pojo.EmployeeAssignment;
+import com.chronos.model.pojo.Organization;
 import com.chronos.model.pojo.Role;
 import com.chronos.service.iService.IAuditLogService;
 
@@ -53,6 +57,7 @@ class FacilityMaintenanceServiceTest {
 	private final RepairOrderEventRepository events = mock(RepairOrderEventRepository.class);
 	private final InventoryTransactionRepository inventoryTransactions = mock(InventoryTransactionRepository.class);
 	private final IEmployeeRepository employees = mock(IEmployeeRepository.class);
+	private final IEmployeeAssignmentRepository employeeAssignments = mock(IEmployeeAssignmentRepository.class);
 	private final IOrganizationRepository organizations = mock(IOrganizationRepository.class);
 	private final IAdminUserRepository users = mock(IAdminUserRepository.class);
 	private final IRoleRepository roles = mock(IRoleRepository.class);
@@ -64,7 +69,8 @@ class FacilityMaintenanceServiceTest {
 	@BeforeEach
 	void setUp() {
 		service = new FacilityMaintenanceService(orders, technicians, materials, requests, requestItems,
-				ledger, events, inventoryTransactions, employees, organizations, users, roles, files, fileService, audit);
+				ledger, events, inventoryTransactions, employees, new AccountOrganizationResolver(users, employeeAssignments, organizations),
+				organizations, users, roles, files, fileService, audit);
 		when(orders.nextOrderSequence()).thenReturn(12L);
 		when(requests.nextRequestSequence()).thenReturn(3L);
 		when(orders.save(any(RepairOrder.class))).thenAnswer(invocation -> {
@@ -81,7 +87,70 @@ class FacilityMaintenanceServiceTest {
 		reporter.setUsername("reporter");
 		reporter.setDisplayName("报修用户");
 		reporter.setStatus(1);
+		reporter.setOrganizationId("org-1");
 		when(users.findByUsername("reporter")).thenReturn(reporter);
+		when(organizations.findAllById(any())).thenAnswer(invocation -> {
+			Iterable<String> ids = invocation.getArgument(0);
+			return java.util.stream.StreamSupport.stream(ids.spliterator(), false)
+					.filter(id -> !id.equals("disabled"))
+					.map(id -> {
+						Organization org = new Organization();
+						org.setId(id);
+						org.setOrganizationName(id);
+						org.setStatus(1);
+						return org;
+					}).toList();
+		});
+	}
+
+	@Test
+	void legacyAccountUsesItsOnlyActiveAssignmentOrganization() {
+		assignReporter("org-1", "org-1", "disabled");
+
+		service.create(command(List.of("photo-1")), "reporter");
+
+		verify(orders, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(
+				value -> "org-1".equals(value.getOrganizationId())));
+	}
+
+	@Test
+	void multipleAssignmentsRequireAnExplicitAuthorizedOrganization() {
+		assignReporter("org-1", "org-2");
+
+		assertThat(service.repairOrganizations("reporter")).extracting("id").containsExactly("org-1", "org-2");
+		assertThatThrownBy(() -> service.create(command(List.of("photo-1")), "reporter"))
+				.isInstanceOf(IllegalArgumentException.class).hasMessage("请先选择报修机构");
+		assertThatThrownBy(() -> service.create(command(List.of("photo-1"), "org-3"), "reporter"))
+				.isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+		verify(orders, org.mockito.Mockito.never()).save(any());
+		verify(fileService, org.mockito.Mockito.never()).bind(any(), any(), any(), any());
+
+		service.create(command(List.of("photo-1"), "org-2"), "reporter");
+
+		verify(orders, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(
+				value -> "org-2".equals(value.getOrganizationId())));
+	}
+
+	@Test
+	void accountWithoutAnyOrganizationFailsBeforeCreatingAnOrder() {
+		users.findByUsername("reporter").setOrganizationId(null);
+
+		assertThat(service.repairOrganizations("reporter")).isEmpty();
+		assertThatThrownBy(() -> service.create(command(List.of("photo-1")), "reporter"))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("没有有效的报修机构");
+		verify(orders, org.mockito.Mockito.never()).nextOrderSequence();
+	}
+
+	private void assignReporter(String... organizationIds) {
+		AdminUser reporter = users.findByUsername("reporter");
+		reporter.setOrganizationId(null);
+		reporter.setEmployeeId("employee-1");
+		when(employeeAssignments.findCurrentAssignments(org.mockito.ArgumentMatchers.eq("employee-1"), any()))
+				.thenReturn(java.util.Arrays.stream(organizationIds).map(id -> {
+					EmployeeAssignment assignment = new EmployeeAssignment();
+					assignment.setOrganizationId(id);
+					return assignment;
+				}).toList());
 	}
 
 	@Test
@@ -243,6 +312,10 @@ class FacilityMaintenanceServiceTest {
 	}
 
 	private CreateRepairOrder command(List<String> photoIds) {
+		return command(photoIds, null);
+	}
+
+	private CreateRepairOrder command(List<String> photoIds, String organizationId) {
 		return new CreateRepairOrder(
 				"教学楼照明故障",
 				"ELECTRICAL",
@@ -252,7 +325,7 @@ class FacilityMaintenanceServiceTest {
 				"报修用户",
 				"13800000000",
 				"AUTO",
-				photoIds);
+				photoIds, organizationId);
 	}
 
 	private MaintenanceTechnician technician(String id, String username, int currentLoad) {

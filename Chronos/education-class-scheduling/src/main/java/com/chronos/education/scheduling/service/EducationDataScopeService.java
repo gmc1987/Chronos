@@ -406,6 +406,13 @@ public class EducationDataScopeService {
 						.anyMatch(assignment -> termId.equals(assignment.getAcademicTermId()));
 	}
 
+	public String activeTeacherName(String teacherId) {
+		return teachers.findById(teacherId)
+				.filter(teacher -> Boolean.TRUE.equals(teacher.getEnabled())
+						&& "ACTIVE".equals(teacher.getEmploymentStatus()))
+				.orElseThrow(() -> new IllegalArgumentException("协同教师不可用")).getTeacherName();
+	}
+
 	public void assertTeacherForTerm(EducationDataScope scope, String teacherId, String termId, Set<String> campuses) {
 		assertTeacherAccess(scope, teacherId);
 		var teacher = teachers.findById(teacherId)
@@ -673,8 +680,7 @@ public class EducationDataScopeService {
 	public boolean canAccessOffering(EducationDataScope scope, CourseOffering offering) {
 		return (offering.getCampusId() != null
 				&& scope.campusIds().contains(offering.getCampusId()))
-				|| (offering.getTeacherId() != null
-				&& scope.teacherIds().contains(offering.getTeacherId()))
+				|| offering.teachingTeacherIds().stream().anyMatch(scope.teacherIds()::contains)
 				|| members != null && scope.studentIds().stream()
 				.anyMatch(studentId -> members.findByOfferingIdAndStudentId(
 						offering.getId(), studentId)

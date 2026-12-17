@@ -113,7 +113,7 @@ public class SchedulingAiRuleEvidenceService {
 								&& item.sourceText().equals(claim.sourceText())).findFirst().orElseThrow();
 				for (ScheduleEntry entry : entries) {
 					CourseOffering offering = byOffering.get(entry.getOfferingId());
-					if (offering != null && claim.targetId().equals(offering.getTeacherId())
+					if (offering != null && offering.includesTeacher(claim.targetId())
 							&& entry.getDayOfWeek().equals(rule.dayOfWeek())
 							&& covers(entry, rule.periodNo())) observed++;
 				}
@@ -164,7 +164,7 @@ public class SchedulingAiRuleEvidenceService {
 					if ("OFFERING".equals(rule.targetType())
 							&& rule.targetId().equals(entry.getOfferingId())
 							|| !"OFFERING".equals(rule.targetType())
-							&& rule.targetId().equals(offering.getTeacherId())) observed++;
+							&& offering.includesTeacher(rule.targetId())) observed++;
 				}
 				violations = observed;
 			}

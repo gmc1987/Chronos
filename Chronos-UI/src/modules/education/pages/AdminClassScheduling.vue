@@ -146,7 +146,7 @@
           <el-button v-if="hasAdminPermission('education:exam:plan:view', 'education:exam:plan:manage')"
             @click="router.push({ path: '/admin/education/exam/plans', query: { organizationId } })">考试占课</el-button>
         </div>
-        <el-table :data="visibleOccurrences" border><el-table-column label="时间" width="110"><template #default="s">第 {{ s.row.effectivePeriodNo }} 节</template></el-table-column><el-table-column label="课程"><template #default="s">{{ s.row.entry.courseName }}</template></el-table-column><el-table-column label="教学班"><template #default="s">{{ s.row.entry.teachingClassName }}</template></el-table-column><el-table-column label="教师"><template #default="s">{{ s.row.substituteTeacherId ? `${teacherName(s.row.substituteTeacherId)}（代 ${s.row.entry.teacherName}）` : s.row.entry.teacherName }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="s"><el-tag :type="occurrenceStatusType(s.row.occurrenceStatus)">{{ occurrenceStatusName(s.row.occurrenceStatus) }}</el-tag></template></el-table-column><el-table-column prop="reason" label="变更原因" /><AdaptiveActionColumn label="操作" width="100"><template #default="s"><el-button v-if="canChangeDates" link type="primary" @click="openDateException(s.row)">日期调整</el-button></template></AdaptiveActionColumn></el-table>
+        <el-table :data="visibleOccurrences" border><el-table-column label="时间" width="110"><template #default="s">第 {{ s.row.effectivePeriodNo }} 节</template></el-table-column><el-table-column label="课程"><template #default="s">{{ s.row.entry.courseName }}</template></el-table-column><el-table-column label="教学班"><template #default="s">{{ s.row.entry.teachingClassName }}</template></el-table-column><el-table-column label="教师"><template #default="s">{{ occurrenceTeacherNames(s.row) }}</template></el-table-column><el-table-column label="状态" width="110"><template #default="s"><el-tag :type="occurrenceStatusType(s.row.occurrenceStatus)">{{ occurrenceStatusName(s.row.occurrenceStatus) }}</el-tag></template></el-table-column><el-table-column prop="reason" label="变更原因" /><AdaptiveActionColumn label="操作" width="100"><template #default="s"><el-button v-if="canChangeDates" link type="primary" @click="openDateException(s.row)">日期调整</el-button></template></AdaptiveActionColumn></el-table>
         <h3>待补课（{{ pendingMakeups.length }}）</h3>
         <el-alert type="info" :closable="false" title="非教学日的原课次不会自动挤占后续课表；选择提前或顺延的目标日期、节次后按实际日期检查冲突。" />
         <el-table :data="pendingMakeups" border empty-text="当前没有待补课次">
@@ -394,7 +394,9 @@
               <el-tag v-else type="warning">未配置，成员需单独维护</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="teacherName" label="教师" />
+          <el-table-column label="授课教师" min-width="150">
+            <template #default="{ row }">{{ [row.teacherName, row.coTeacherName].filter(Boolean).join('、') }}</template>
+          </el-table-column>
           <el-table-column prop="studentCount" label="人数" width="90" />
           <el-table-column prop="weeklyLessons" label="周课时" width="90" />
           <AdaptiveActionColumn label="操作" width="230">
@@ -540,7 +542,7 @@
 
     <el-dialog v-model="entryDialog" title="课表安排" width="600px">
       <el-form label-width="90px">
-        <el-form-item label="教学任务"><el-select v-model="entryForm.offeringId" filterable @change="selectEntryOffering"><el-option v-for="item in offeringOptions" :key="item.id" :label="`${item.courseName} / ${item.teachingClassName} / ${item.teacherName}`" :value="item.id" /></el-select></el-form-item>
+        <el-form-item label="教学任务"><el-select v-model="entryForm.offeringId" filterable @change="selectEntryOffering"><el-option v-for="item in offeringOptions" :key="item.id" :label="`${item.courseName} / ${item.teachingClassName} / ${[item.teacherName, item.coTeacherName].filter(Boolean).join('、')}`" :value="item.id" /></el-select></el-form-item>
         <el-form-item label="教室"><el-select v-model="entryForm.classroomId" filterable><el-option v-for="item in classroomOptions" :key="item.id" :label="`${item.buildingName ? item.buildingName + ' · ' : ''}${item.roomName}（${item.capacity}人）`" :value="item.id" /></el-select></el-form-item>
         <el-form-item label="星期"><el-select v-model="entryForm.dayOfWeek"><el-option v-for="day in 7" :key="day" :label="`星期${dayName(day)}`" :value="day" /></el-select></el-form-item>
         <el-form-item label="节次">
@@ -598,9 +600,15 @@
           </el-select>
         </el-form-item>
         <el-alert v-if="offeringForm.offeringMode !== 'COMBINED' && !offeringForm.administrativeClassId" type="warning" :closable="false" show-icon title="未绑定来源行政班：转班、留级不会自动同步该教学班成员，请单独维护成员。" />
-        <el-form-item label="任课教师">
+        <el-form-item label="主讲教师">
           <el-select v-model="offeringForm.teacherId" filterable @change="selectTeacher">
             <el-option v-for="teacher in teachers" :key="teacher.id" :label="`${teacher.teacherName}（${teacher.teacherNo}）`" :value="teacher.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="协同教师">
+          <el-select v-model="offeringForm.coTeacherId" filterable clearable placeholder="可选，与主讲教师同堂授课">
+            <el-option v-for="teacher in teachers.filter(item => item.id !== offeringForm.teacherId)"
+              :key="teacher.id" :label="`${teacher.teacherName}（${teacher.teacherNo}）`" :value="teacher.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="学生人数"><el-input-number v-model="offeringForm.studentCount" :min="1" :disabled="offeringForm.offeringMode === 'COMBINED'" /><span v-if="offeringForm.offeringMode === 'COMBINED'">由来源行政班同步</span></el-form-item>
@@ -638,7 +646,7 @@
             <el-option
               v-for="item in offeringOptions"
               :key="item.id"
-              :label="`${item.courseName} / ${item.teachingClassName} / ${item.teacherName}`"
+              :label="`${item.courseName} / ${item.teachingClassName} / ${[item.teacherName, item.coTeacherName].filter(Boolean).join('、')}`"
               :value="item.id"
             />
           </el-select>
@@ -939,6 +947,13 @@ const schedulePeriods = computed(() => {
   return Array.from({ length: maximum }, (_, index) => ({ periodNo: index + 1, periodName: `第 ${index + 1} 节` }))
 })
 const teacherName = id => teachers.value.find(item => item.id === id)?.teacherName || id
+const occurrenceTeacherNames = row => {
+  if (!row.substituteTeacherId) return row.entry.teacherName
+  const offering = offeringOptions.value.find(item => item.id === row.entry.offeringId)
+  const substitute = teacherName(row.substituteTeacherId)
+  if (!offering) return substitute
+  return [`${substitute}（代 ${offering.teacherName}）`, offering.coTeacherName].filter(Boolean).join('、')
+}
 const classroomName = id => classroomOptions.value.find(item => item.id === id)?.roomName || id
 const occurrenceStatusName = status => ({ SCHEDULED: '正常', CANCELLED: '停课', MOVED_OUT: '已调出', MOVED_IN: '已调入', SUBSTITUTED: '代课', MAKEUP: '补课' }[status] || status)
 const occurrenceStatusType = status => ({ CANCELLED: 'danger', MOVED_OUT: 'warning', MOVED_IN: 'success', SUBSTITUTED: 'warning', MAKEUP: 'success' }[status] || 'primary')
@@ -1332,7 +1347,7 @@ const exportDateSchedule = () => {
   }
   const header = ['日期', '节次', '课程', '教学班', '教师', '状态', '变更原因']
   const rows = visibleOccurrences.value.map(row => [row.date, row.effectivePeriodNo, row.entry.courseName,
-    row.entry.teachingClassName, row.substituteTeacherId ? teacherName(row.substituteTeacherId) : row.entry.teacherName,
+    row.entry.teachingClassName, occurrenceTeacherNames(row),
     occurrenceStatusName(row.occurrenceStatus), row.reason])
   const content = [header, ...rows].map(row => row.map(escapeCell).join(',')).join('\r\n')
   saveBlob(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `日期课表-${occurrenceDate.value}.csv`)
@@ -1379,12 +1394,13 @@ const selectCourse = code => {
 }
 const selectTeacher = id => {
   offeringForm.teacherName = teachers.value.find(item => item.id === id)?.teacherName || ''
+  if (offeringForm.coTeacherId === id) offeringForm.coTeacherId = ''
 }
 const saveOffering = async () => {
   if (offeringForm.offeringMode !== 'COMBINED' && !offeringForm.administrativeClassId) {
     await ElMessageBox.confirm('未绑定来源行政班。转班、留级时不会自动同步该教学班成员，确认作为独立教学班保存吗？', '确认教学班成员维护方式', { type: 'warning' })
   }
-  const payload = { ...offeringForm, semesterCode: semesterCode.value }
+  const payload = { ...offeringForm, coTeacherId: offeringForm.coTeacherId || '', semesterCode: semesterCode.value }
   await (offeringForm.id ? updateCourseOffering(offeringForm.id, payload) : createCourseOffering(payload))
   offeringDialog.value = false
   ElMessage.success('教学任务已保存')

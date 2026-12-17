@@ -240,6 +240,10 @@ public class SchedulePlanVersionService {
 				.orElseThrow(() -> new IllegalStateException("课表项未包含在最新发布版本"));
 	}
 
+	void lockScheduleResources(String semesterCode) {
+		resourceLock.lockSemester(semesterCode);
+	}
+
 	/** 版本回滚走原生 SQL，须在恢复前单独校验考试资源占用。 */
 	public void assertExamAvailability(List<ScheduleEntry> snapshot) {
 		for (ScheduleEntry entry : snapshot) {
@@ -259,13 +263,15 @@ public class SchedulePlanVersionService {
 					.map(member -> member.getStudentId())
 					.collect(Collectors.toSet());
 			try {
-				examReservations.assertWeeklyCourseAvailable(
+				for (String teacherId : offering.teachingTeacherIds()) {
+					examReservations.assertWeeklyCourseAvailable(
 						entry.getSemesterCode(), campusId,
 						entry.getDayOfWeek(), entry.getPeriodNo(),
 						entry.getDurationPeriods(), entry.getStartWeek(),
 						entry.getEndWeek(), entry.getWeekPattern(),
-						entry.getClassroomId(), offering.getTeacherId(), studentIds,
+						entry.getClassroomId(), teacherId, studentIds,
 						entry.getId());
+				}
 			} catch (IllegalStateException exception) {
 				throw new IllegalStateException("课程“" + offering.getCourseName() + "”周"
 						+ entry.getDayOfWeek() + "第" + entry.getPeriodNo() + "节："

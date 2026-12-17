@@ -184,14 +184,14 @@ public class EducationAgentService {
 				.toList();
 		Map<String, TeacherLoad> loads = new LinkedHashMap<>();
 		for (CourseOffering offering : semesterOfferings) {
-			TeacherLoad previous = loads.get(offering.getTeacherId());
 			int lessons = offering.getWeeklyLessons() == null ? 0 : offering.getWeeklyLessons();
-			loads.put(offering.getTeacherId(), new TeacherLoad(
-					offering.getTeacherId(),
-					offering.getTeacherName(),
-					(previous == null ? 0 : previous.weeklyLessons()) + lessons,
-					0,
-					false));
+			for (String teacherId : offering.teachingTeacherIds()) {
+				TeacherLoad previous = loads.get(teacherId);
+				String teacherName = teacherId.equals(offering.getTeacherId())
+						? offering.getTeacherName() : offering.getCoTeacherName();
+				loads.put(teacherId, new TeacherLoad(teacherId, teacherName,
+						(previous == null ? 0 : previous.weeklyLessons()) + lessons, 0, false));
+			}
 		}
 		Map<String, Integer> maxLessons = new LinkedHashMap<>();
 		for (TeacherAcademicProfile teacher : teachers.findAllByOrderByTeacherNo().stream()
@@ -216,16 +216,18 @@ public class EducationAgentService {
 			if (offering == null) {
 				continue;
 			}
-			boolean forbidden = constraints.findBySemesterCodeAndTeacherId(semester, offering.getTeacherId())
-					.stream()
-					.anyMatch(item -> "FORBIDDEN".equals(item.getConstraintType())
-							&& item.getDayOfWeek().equals(entry.getDayOfWeek())
-							&& item.getPeriodNo() >= entry.getPeriodNo()
-							&& item.getPeriodNo() < entry.getPeriodNo() + entry.getDurationPeriods());
-			if (forbidden) {
-				violations.add(new ConstraintViolation(
-						entry.getId(), offering.getTeacherName(), entry.getDayOfWeek(), entry.getPeriodNo(),
-						"课表命中教师禁排时间"));
+			for (String teacherId : offering.teachingTeacherIds()) {
+				boolean forbidden = constraints.findBySemesterCodeAndTeacherId(semester, teacherId).stream()
+						.anyMatch(item -> "FORBIDDEN".equals(item.getConstraintType())
+								&& item.getDayOfWeek().equals(entry.getDayOfWeek())
+								&& item.getPeriodNo() >= entry.getPeriodNo()
+								&& item.getPeriodNo() < entry.getPeriodNo() + entry.getDurationPeriods());
+				if (forbidden) {
+					String teacherName = teacherId.equals(offering.getTeacherId())
+							? offering.getTeacherName() : offering.getCoTeacherName();
+					violations.add(new ConstraintViolation(entry.getId(), teacherName,
+							entry.getDayOfWeek(), entry.getPeriodNo(), "课表命中教师禁排时间"));
+				}
 			}
 		}
 		audit(authentication, "ACADEMIC_AGENT_ANALYZE", "semesterCode=" + semester);

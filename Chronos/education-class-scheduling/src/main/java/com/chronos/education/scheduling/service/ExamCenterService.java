@@ -1013,7 +1013,7 @@ public class ExamCenterService {
 							occurrence.entry().offeringId()).orElse(null);
 					boolean affected = classroomIds.contains(
 							occurrence.effectiveClassroomId())
-							|| offering != null && teacherIds.contains(offering.getTeacherId())
+							|| offering != null && offering.teachingTeacherIds().stream().anyMatch(teacherIds::contains)
 							|| studentIds.stream().anyMatch(studentId ->
 								teachingClassMembers.findByOfferingIdAndStudentId(
 										occurrence.entry().offeringId(), studentId)
@@ -1549,10 +1549,12 @@ public class ExamCenterService {
 						.filter(member -> "ENROLLED".equals(member.getEnrollmentStatus()))
 						.map(member -> member.getStudentId())
 						.collect(Collectors.toSet());
-				examReservations.assertDatedCourseAvailable(
+				for (String teacherId : offering.teachingTeacherIds()) {
+					examReservations.assertDatedCourseAvailable(
 						plan.getSemesterCode(), campusId, item.getSourceDate(),
 						entry.getPeriodNo(), entry.getDurationPeriods(),
-						entry.getClassroomId(), offering.getTeacherId(), enrolled);
+						entry.getClassroomId(), teacherId, enrolled);
+				}
 			}
 			suspension.setStatus("RESTORED");
 		}
@@ -1724,7 +1726,7 @@ public class ExamCenterService {
 				.collect(Collectors.toMap(CourseOffering::getId, Function.identity()));
 		for (ScheduleOccurrenceView occurrence : courseOccurrences(session)) {
 			CourseOffering offering = byId.get(occurrence.entry().offeringId());
-			if (offering != null && teacherId.equals(offering.getTeacherId())
+			if (offering != null && offering.teachingTeacherIds(occurrence.substituteTeacherId()).contains(teacherId)
 					&& overlaps(session, occurrence)) {
 				conflicts.add("教师与授课冲突");
 			}
@@ -1790,7 +1792,7 @@ public class ExamCenterService {
 		if (!Boolean.TRUE.equals(plan(session.getPlanId())
 				.getAllowOwnClassInvigilation())) {
 			Set<String> teachingOfferings = offerings
-					.findByTeacherIdOrderByOfferingCode(teacherId)
+					.findTeachingOfferingsOrderByOfferingCode(teacherId)
 					.stream()
 					.filter(item -> item.getSemesterCode().equals(
 							plan(session.getPlanId()).getSemesterCode()))

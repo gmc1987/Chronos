@@ -1,6 +1,9 @@
 package com.gmc1987.chronos.mobile.feature.stocktake;
 
 import android.app.Activity;
+import android.view.inputmethod.EditorInfo;
+import android.widget.AdapterView;
+import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -40,31 +43,45 @@ public final class StocktakeListScreen {
     }
 
     public void show() {
-        LinearLayout content = ui.page("资产盘点");
-        Button backButton = ui.navigationButton("‹ 返回");
-        backButton.setOnClickListener(v -> back.run());
-        content.addView(backButton);
+        LinearLayout content = ui.vertical();
+        LinearLayout filters = ui.insetGroup();
         keywordInput = ui.input("搜索任务、部门或场地", false);
         keywordInput.setText(keyword);
-        content.addView(keywordInput);
+        keywordInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        keywordInput.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            applyFilters(state);
+            return true;
+        });
+        filters.addView(keywordInput);
+        LinearLayout statusRow = ui.horizontal();
+        statusRow.addView(ui.label("状态", 14, UiKit.TEXT, false));
         statusInput = new Spinner(activity);
-        String[] labels = {"全部状态", "待领取", "盘点中", "待复核", "待重盘", "已通过"};
+        String[] labels = {"全部", "待领取", "盘点中", "待复核", "待重盘", "已通过"};
         statusInput.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, labels));
         for (int index = 0; index < STATES.length; index++) {
             if (STATES[index].equals(state)) statusInput.setSelection(index);
         }
-        content.addView(statusInput);
-        Button search = ui.secondaryButton("查询");
-        search.setOnClickListener(v -> {
-            keyword = keywordInput.getText().toString().trim();
-            state = STATES[statusInput.getSelectedItemPosition()];
-            page = 0;
-            load();
+        statusInput.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                if (!STATES[index].equals(state)) applyFilters(STATES[index]);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
-        content.addView(search);
-        list = ui.vertical();
+        statusRow.addView(statusInput, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
+        filters.addView(statusRow);
+        content.addView(filters);
+        content.addView(ui.space(8));
+        list = ui.insetGroup();
         content.addView(list);
-        host.show(ui.scroll(content));
+        ui.showNavigationScreen(host, "资产盘点", () -> { request++; back.run(); }, null, content);
+        load();
+    }
+
+    private void applyFilters(String status) {
+        keyword = keywordInput.getText().toString().trim();
+        state = status;
+        page = 0;
         load();
     }
 
@@ -90,9 +107,12 @@ public final class StocktakeListScreen {
         for (int index = 0; rows != null && index < rows.length(); index++) {
             JSONObject row = rows.optJSONObject(index);
             if (row == null) continue;
-            LinearLayout card = ui.card();
+            if (list.getChildCount() > 0) list.addView(ui.divider());
+            LinearLayout card = ui.vertical();
+            card.setPadding(0, ui.dp(4), 0, ui.dp(4));
             card.addView(ui.label(row.optString("title"), 17, UiKit.TEXT, true));
-            card.addView(ui.label(row.optString("location", "地点待确认"), 14, UiKit.MUTED, false));
+            card.addView(ui.label(row.optString("department_name", "未分配部门") + " · "
+                    + row.optString("location", "地点待确认"), 14, UiKit.MUTED, false));
             card.addView(ui.label(StocktakeApi.status(row.optString("status")) + " · "
                     + row.optInt("counted") + "/" + row.optInt("item_count"), 14, UiKit.BRAND, false));
             card.setOnClickListener(v -> new StocktakeDetailScreen(activity, ui, async, host, api,
@@ -108,9 +128,9 @@ public final class StocktakeListScreen {
             Button next = ui.secondaryButton("下一页");
             next.setEnabled(page + 1 < totalPages);
             next.setOnClickListener(v -> { page++; load(); });
-            nav.addView(prev);
+            nav.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
             nav.addView(ui.label((page + 1) + "/" + totalPages, 14, UiKit.TEXT, false));
-            nav.addView(next);
+            nav.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
             list.addView(nav);
         }
     }

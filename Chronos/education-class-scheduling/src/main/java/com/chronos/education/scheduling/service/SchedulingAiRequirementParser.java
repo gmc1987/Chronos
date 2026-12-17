@@ -467,7 +467,7 @@ public class SchedulingAiRequirementParser {
 				return;
 			}
 			var teachingStaff = targetOfferings(scope, request.semesterCode(), request.mode(), selected)
-					.stream().map(CourseOffering::getTeacherId).distinct().toList();
+					.stream().flatMap(offering -> offering.teachingTeacherIds().stream()).distinct().toList();
 			if (teachingStaff.isEmpty()) {
 				clarifications.add("当前排课范围内没有可用的教师教学任务：" + source);
 				unresolved.add(source);
@@ -498,7 +498,7 @@ public class SchedulingAiRequirementParser {
 							|| reference.equals(item.getTeacherNo()))
 					.filter(item -> targetOfferings(scope, request.semesterCode(), request.mode(),
 							selected).stream().anyMatch(offering ->
-									item.getId().equals(offering.getTeacherId())))
+									offering.includesTeacher(item.getId())))
 					.toList();
 			if (matched.size() != 1) {
 				clarifications.add("请指定排课范围内唯一的教师姓名或工号：" + source);
@@ -509,7 +509,7 @@ public class SchedulingAiRequirementParser {
 					.filter(item -> !matched.getFirst().getId().equals(item.getId()))
 					.filter(item -> targetOfferings(scope, request.semesterCode(), request.mode(),
 							selected).stream().anyMatch(offering ->
-									item.getId().equals(offering.getTeacherId())))
+									offering.includesTeacher(item.getId())))
 					.anyMatch(item -> item.getTeacherName() != null
 							&& source.contains(item.getTeacherName()));
 			if (namesOthers) {
@@ -764,7 +764,7 @@ public class SchedulingAiRequirementParser {
 		}
 		List<CourseOffering> candidates = targetOfferings(scope, semester, mode, selected).stream()
 				.filter(offering -> teacher.unique() == null
-						|| teacher.unique().getId().equals(offering.getTeacherId()))
+						|| offering.includesTeacher(teacher.unique().getId()))
 				.toList();
 		if (entity.isBlank() && teacher.unique() != null) {
 			if (candidates.size() == 1) {

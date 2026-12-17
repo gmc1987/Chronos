@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IExternalIdentityRepository;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IRoleRepository;
@@ -64,6 +65,7 @@ public class MiniProgramIdentityService {
 	private final IOrganizationRepository organizations;
 	private final IExternalIdentityRepository externalIdentities;
 	private final IAdminUserRepository users;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IRoleRepository roles;
 	private final EducationUserBindingRepository profileBindings;
 	private final StudentProfileRepository students;
@@ -83,6 +85,7 @@ public class MiniProgramIdentityService {
 			IOrganizationRepository organizations,
 			IExternalIdentityRepository externalIdentities,
 			IAdminUserRepository users,
+			AccountOrganizationResolver accountOrganizations,
 			IRoleRepository roles,
 			EducationUserBindingRepository profileBindings,
 			StudentProfileRepository students,
@@ -100,6 +103,7 @@ public class MiniProgramIdentityService {
 		this.organizations = organizations;
 		this.externalIdentities = externalIdentities;
 		this.users = users;
+		this.accountOrganizations = accountOrganizations;
 		this.roles = roles;
 		this.profileBindings = profileBindings;
 		this.students = students;
@@ -244,10 +248,10 @@ public class MiniProgramIdentityService {
 	public SchoolEntryView createOrGetSchoolEntry(String actor, SchoolEntryCommand command) {
 		AdminUser account = requireActiveUserByUsername(actor);
 		String requested = command == null ? null : blankToNull(command.organizationId());
-		String organizationId = requested == null ? account.getOrganizationId() : requested;
+		String organizationId = requested == null ? accountOrganizations.uniqueOrganizationId(account) : requested;
 		if (organizationId == null) throw new IllegalArgumentException("请选择学校");
 		boolean platformAdministrator = isPlatformAdministrator(account);
-		if (!platformAdministrator && !organizationId.equals(account.getOrganizationId())) {
+		if (!platformAdministrator && !accountOrganizations.organizationIds(account).contains(organizationId)) {
 			throw new org.springframework.security.access.AccessDeniedException("只能生成本校入口");
 		}
 		Organization organization = requireSchool(organizationId);
@@ -268,8 +272,7 @@ public class MiniProgramIdentityService {
 	public List<SchoolView> availableSchools(String actor) {
 		AdminUser account = requireActiveUserByUsername(actor);
 		if (!isPlatformAdministrator(account)) {
-			if (account.getOrganizationId() == null) return List.of();
-			return List.of(school(account.getOrganizationId()));
+			return accountOrganizations.organizationIds(account).stream().sorted().map(this::school).toList();
 		}
 		return organizations.findAll().stream()
 				.filter(value -> Integer.valueOf(1).equals(value.getStatus()))
@@ -467,7 +470,7 @@ public class MiniProgramIdentityService {
 
 	private void assertOrganization(AdminUser user, String organizationId) {
 		if (organizationId == null) return;
-		if (user.getOrganizationId() == null || !organizationId.equals(user.getOrganizationId())) {
+		if (!accountOrganizations.organizationIds(user).contains(organizationId)) {
 			throw new IllegalStateException("账号不属于当前学校");
 		}
 	}

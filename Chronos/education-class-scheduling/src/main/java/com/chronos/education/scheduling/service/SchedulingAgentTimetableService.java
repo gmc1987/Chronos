@@ -34,7 +34,7 @@ public class SchedulingAgentTimetableService {
 			String mode, Set<String> selectedOfferingIds, String daySegment) {
 		AcademicTerm term = activeTerm(semesterCode);
 		Set<String> campuses = activeOfferings(semesterCode, mode, selectedOfferingIds).stream()
-				.filter(offering -> teacherId.equals(offering.getTeacherId()))
+				.filter(offering -> offering.includesTeacher(teacherId))
 				.map(CourseOffering::getCampusId)
 				.collect(java.util.stream.Collectors.toSet());
 		if (campuses.size() != 1

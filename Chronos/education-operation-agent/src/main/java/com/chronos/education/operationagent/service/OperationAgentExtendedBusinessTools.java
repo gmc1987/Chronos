@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IRoleRepository;
 import com.chronos.Idao.form.IFormDefinitionRepository;
 import com.chronos.education.grade.service.GradeCenterService;
@@ -52,6 +53,7 @@ public class OperationAgentExtendedBusinessTools {
 			"exam.invigilation.auto", "exam.conflicts.check", "exam.plan.publish");
 
 	private final IAdminUserRepository users;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IRoleRepository roles;
 	private final AdminUserServiceImpl userService;
 	private final RoleServiceImpl roleService;
@@ -67,6 +69,7 @@ public class OperationAgentExtendedBusinessTools {
 
 	public OperationAgentExtendedBusinessTools(
 			IAdminUserRepository users,
+			AccountOrganizationResolver accountOrganizations,
 			IRoleRepository roles,
 			AdminUserServiceImpl userService,
 			RoleServiceImpl roleService,
@@ -80,6 +83,7 @@ public class OperationAgentExtendedBusinessTools {
 			ObjectMapper mapper,
 			DirectoryDataScopeGuard dataScopes) {
 		this.users = users;
+		this.accountOrganizations = accountOrganizations;
 		this.roles = roles;
 		this.userService = userService;
 		this.roleService = roleService;
@@ -634,7 +638,7 @@ public class OperationAgentExtendedBusinessTools {
 	private void requireTargetUserOrganization(Map<String, Object> config, String actor, AdminUser user) {
 		String organizationId = required(config.get("organizationId"), "目标机构");
 		dataScopes.requireOrganization(authentication(actor), organizationId);
-		if (!organizationId.equals(user.getOrganizationId()))
+		if (!organizationId.equals(accountOrganizations.uniqueOrganizationId(user)))
 			throw new IllegalArgumentException("不能查询或调整其他机构用户的授权");
 	}
 

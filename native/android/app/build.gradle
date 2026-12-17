@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 
-def debugApiBaseUrl = project.findProperty("apiBaseUrl") ?: "http://192.168.50.183:5173/api"
-def debugPortalBaseUrl = project.findProperty("portalBaseUrl") ?: "http://192.168.50.183:5173"
+def debugApiBaseUrl = project.findProperty("apiBaseUrl") ?: "http://101.37.189.25/api"
+def debugPortalBaseUrl = project.findProperty("portalBaseUrl") ?: "http://101.37.189.25"
 def releaseApiBaseUrl = project.findProperty("releaseApiBaseUrl") ?: "https://api.example.invalid"
 def releasePortalBaseUrl = project.findProperty("releasePortalBaseUrl") ?: "https://portal.example.invalid"
 android {

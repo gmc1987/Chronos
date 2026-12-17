@@ -1,6 +1,9 @@
 package com.chronos.service.impl;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -22,12 +25,18 @@ import com.chronos.commons.utils.BeanCopyUtil;
 import com.chronos.model.dto.AdminUserDTO;
 import com.chronos.model.dto.TeacherAccountProvisioning;
 import com.chronos.model.pojo.AdminUser;
+import com.chronos.model.pojo.EmployeeAssignment;
+import com.chronos.model.pojo.Organization;
 import com.chronos.model.pojo.Role;
 import com.chronos.model.vo.AdminUserVO;
 import com.chronos.model.vo.RoleVO;
 import com.chronos.service.iService.IAdminUserService;
 import com.chronos.service.iService.ITeacherAccountProvisioningService;
 import com.chronos.service.iService.IRefreshTokenService;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 
 @Service("adminUserService")
 public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountProvisioningService {
@@ -50,12 +59,18 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 		AdminUserDTO criteria = dto == null ? new AdminUserDTO() : dto;
 		String username = trimToNull(criteria.getUsername());
 		String email = trimToNull(criteria.getEmail());
+		String organizationId = trimToNull(criteria.getOrganizationId());
+		LocalDate today = LocalDate.now();
 
 		Specification<AdminUser> specification = (root, query, builder) -> {
 			var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
-			if (allowedOrganizationIds != null) {
+			if (organizationId != null) {
+				if (allowedOrganizationIds != null && !allowedOrganizationIds.contains(organizationId))
+					return builder.disjunction();
+				predicates.add(accountInOrganizations(root, query, builder, Set.of(organizationId), today));
+			} else if (allowedOrganizationIds != null) {
 				if (allowedOrganizationIds.isEmpty()) return builder.disjunction();
-				predicates.add(root.get("organizationId").in(allowedOrganizationIds));
+				predicates.add(accountInOrganizations(root, query, builder, allowedOrganizationIds, today));
 			}
 			if (username != null && email != null && username.equalsIgnoreCase(email)) {
 				// 管理端只有一个“用户名/邮箱”搜索框，会把相同关键词同时传入两个字段。
@@ -79,9 +94,6 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 			if (criteria.getStatus() != null) {
 				predicates.add(builder.equal(root.get("status"), criteria.getStatus()));
 			}
-			if (trimToNull(criteria.getOrganizationId()) != null) {
-				predicates.add(builder.equal(root.get("organizationId"), criteria.getOrganizationId().trim()));
-			}
 			if (trimToNull(criteria.getEmployeeId()) != null) {
 				predicates.add(builder.equal(root.get("employeeId"), criteria.getEmployeeId().trim()));
 			}
@@ -91,6 +103,27 @@ public class AdminUserServiceImpl implements IAdminUserService, ITeacherAccountP
 			return builder.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
 		};
 		return this.adminUserRepository.findAll(specification, pageable).map(this::toUserSummary);
+	}
+
+	private Predicate accountInOrganizations(Root<AdminUser> user, CriteriaQuery<?> query,
+			CriteriaBuilder builder, Collection<String> ids, LocalDate today) {
+		var assignmentQuery = query.subquery(Integer.class);
+		var assignment = assignmentQuery.from(EmployeeAssignment.class);
+		var organization = assignmentQuery.from(Organization.class);
+		assignmentQuery.select(builder.literal(1)).where(
+				builder.equal(assignment.get("employeeId"), user.get("employeeId")),
+				builder.equal(assignment.get("status"), 1),
+				builder.or(builder.isNull(assignment.get("effectiveFrom")),
+						builder.lessThanOrEqualTo(assignment.<LocalDate>get("effectiveFrom"), today)),
+				builder.or(builder.isNull(assignment.get("effectiveTo")),
+						builder.greaterThanOrEqualTo(assignment.<LocalDate>get("effectiveTo"), today)),
+				builder.equal(organization.get("id"), assignment.get("organizationId")),
+				builder.equal(organization.get("status"), 1),
+				organization.get("id").in(ids));
+		return builder.or(user.get("organizationId").in(ids), builder.and(
+				builder.equal(builder.trim(builder.coalesce(user.<String>get("organizationId"), "")), ""),
+				builder.not(builder.coalesce(user.<String>get("accountType"), "STAFF").in(List.of("STUDENT", "PARENT"))),
+				builder.exists(assignmentQuery)));
 	}
 
 	private String trimToNull(String value) {

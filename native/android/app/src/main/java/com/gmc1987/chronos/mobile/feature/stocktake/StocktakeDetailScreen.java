@@ -3,7 +3,8 @@ package com.gmc1987.chronos.mobile.feature.stocktake;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.Switch;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -40,13 +41,10 @@ final class StocktakeDetailScreen {
     }
 
     void show() {
-        LinearLayout content = ui.page("盘点详情");
-        Button nav = ui.navigationButton("‹ 返回");
-        nav.setOnClickListener(v -> { request++; back.run(); });
-        content.addView(nav);
+        LinearLayout content = ui.vertical();
         body = ui.vertical();
         content.addView(body);
-        host.show(ui.scroll(content));
+        ui.showNavigationScreen(host, "盘点详情", () -> { request++; back.run(); }, null, content);
         load();
     }
 
@@ -72,59 +70,72 @@ final class StocktakeDetailScreen {
         String status = group.optString("status");
         boolean editable = status.equals("COUNTING") || status.equals("RECOUNT");
         int counted = group.optInt("counted"), itemCount = group.optInt("item_count");
-        body.addView(ui.label(group.optString("title"), 18, UiKit.TEXT, true));
-        body.addView(ui.label(StocktakeApi.status(status) + " · 第 " + group.optInt("attempt")
+        LinearLayout summary = ui.insetGroup();
+        summary.addView(ui.label(group.optString("title"), 18, UiKit.TEXT, true));
+        summary.addView(ui.label(StocktakeApi.status(status) + " · 第 " + group.optInt("attempt")
                 + " 轮 · " + counted + "/" + itemCount, 15, UiKit.BRAND, false));
         if (!group.isNull("last_opinion")) {
-            body.addView(ui.label("上轮复核意见：" + group.optString("last_opinion"), 14, UiKit.MUTED, false));
+            summary.addView(ui.label("上轮复核意见：" + group.optString("last_opinion"), 14, UiKit.MUTED, false));
         }
         if (status.equals("OPEN")) {
             Button claim = ui.primaryButton("领取任务");
             claim.setOnClickListener(v -> action(claim, "claim", new JSONObject()));
-            body.addView(claim);
+            summary.addView(claim);
         }
         if (editable) {
             Button scan = ui.primaryButton("开始连续扫码");
             scan.setOnClickListener(v -> ((MainActivity) activity).withCameraPermission(
                     () -> new StocktakeScannerDialog(activity, ui, async, api, id, this::load).show()));
-            body.addView(scan);
+            summary.addView(scan);
             Button submit = ui.secondaryButton("提交复核");
             submit.setEnabled(counted == itemCount);
             submit.setOnClickListener(v -> new AlertDialog.Builder(activity).setTitle("提交盘点复核")
                     .setMessage("提交后本轮结果会锁定。").setNegativeButton("取消", null)
                     .setPositiveButton("提交", (dialog, which) -> action(submit, "submit", new JSONObject())).show());
-            body.addView(submit);
+            summary.addView(submit);
         }
+        body.addView(summary);
+        body.addView(ui.space(8));
+        body.addView(ui.label("盘点清单", 14, UiKit.MUTED, true));
+        LinearLayout checklist = ui.insetGroup();
+        body.addView(checklist);
         EditText filter = ui.input("搜索资产编号或名称", false);
         filter.setText(keyword);
-        body.addView(filter);
-        CheckBox uncounted = new CheckBox(activity);
+        filter.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        checklist.addView(filter);
+        Switch uncounted = new Switch(activity);
         uncounted.setText("只看未盘点");
+        uncounted.setMinHeight(ui.dp(44));
         uncounted.setChecked(pending);
-        body.addView(uncounted);
-        Button find = ui.secondaryButton("查询清单");
-        find.setOnClickListener(v -> {
+        checklist.addView(uncounted);
+        Runnable applyFilters = () -> {
             keyword = filter.getText().toString().trim();
             pending = uncounted.isChecked();
             page = 0;
             load();
+        };
+        filter.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            applyFilters.run();
+            return true;
         });
-        body.addView(find);
+        uncounted.setOnCheckedChangeListener((button, checked) -> applyFilters.run());
         JSONArray items = data.optJSONArray("content");
-        if (items == null || items.length() == 0) body.addView(ui.empty("没有符合条件的资产"));
+        if (items == null || items.length() == 0) checklist.addView(ui.empty("没有符合条件的资产"));
         for (int index = 0; items != null && index < items.length(); index++) {
             JSONObject item = items.optJSONObject(index);
             if (item == null) continue;
-            LinearLayout card = ui.card();
+            checklist.addView(ui.divider());
+            LinearLayout card = ui.vertical();
             card.addView(ui.label(item.optString("asset_code") + " · " + item.optString("asset_name"), 15, UiKit.TEXT, true));
             card.addView(ui.label(StocktakeApi.status(item.optString("result", "")), 14, UiKit.BRAND, false));
             if (!item.isNull("remark")) card.addView(ui.label(item.optString("remark"), 14, UiKit.MUTED, false));
             if (editable && item.isNull("result")) {
-                Button missing = ui.secondaryButton("登记未找到");
+                Button missing = ui.textAction("登记未找到");
                 missing.setOnClickListener(v -> recordMissing(missing, item.optString("asset_id")));
                 card.addView(missing);
             }
-            body.addView(card);
+            checklist.addView(card);
         }
         int pages = data.optInt("totalPages");
         if (pages > 1) {
@@ -135,10 +146,10 @@ final class StocktakeDetailScreen {
             next.setEnabled(page + 1 < pages);
             prev.setOnClickListener(v -> { page--; load(); });
             next.setOnClickListener(v -> { page++; load(); });
-            nav.addView(prev);
+            nav.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
             nav.addView(ui.label((page + 1) + "/" + pages, 14, UiKit.TEXT, false));
-            nav.addView(next);
-            body.addView(nav);
+            nav.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
+            checklist.addView(nav);
         }
     }
 
@@ -156,7 +167,9 @@ final class StocktakeDetailScreen {
 
     private void action(Button button, String action, JSONObject payload) {
         button.setEnabled(false);
+        long version = request;
         async.run(() -> api.action(id, action, payload), ok -> {
+            if (request != version) return;
             if (action.equals("submit")) toast("已提交复核");
             load();
         }, error -> {

@@ -192,7 +192,7 @@ public class TeacherEmploymentChangeService {
 
 	private void assertDutiesHandedOver(String teacherId) {
 		if (!assignments.findByTeacherIdAndEnabledTrue(teacherId).isEmpty()
-				|| offerings.findByTeacherIdOrderByOfferingCode(teacherId).stream()
+				|| offerings.findTeachingOfferingsOrderByOfferingCode(teacherId).stream()
 						.anyMatch(item -> "ACTIVE".equals(item.getStatus()))
 				|| !classes.findByHeadTeacherId(teacherId).isEmpty()) {
 			throw new IllegalStateException("教师仍承担任教、开课或班主任职责，请完成交接后再生效");

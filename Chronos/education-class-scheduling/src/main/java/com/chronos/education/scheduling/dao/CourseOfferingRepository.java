@@ -15,6 +15,11 @@ import jakarta.persistence.LockModeType;
 import com.chronos.education.scheduling.model.CourseOffering;
 
 public interface CourseOfferingRepository extends JpaRepository<CourseOffering, String> {
+	@Query("""
+			select count(c) from CourseOffering c where c.teacherId = :teacherId or c.coTeacherId = :teacherId
+			""")
+	long countTeachingOfferings(@Param("teacherId") String teacherId);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select offering from CourseOffering offering where offering.id = :id")
 	Optional<CourseOffering> findForCombinedUpdate(@Param("id") String id);
@@ -25,7 +30,12 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
 	List<CourseOffering> findBySemesterCodeOrderByOfferingCode(String semesterCode);
 	List<CourseOffering> findBySemesterCodeAndStatusInOrderByOfferingCode(String semesterCode, java.util.Set<String> statuses);
 
-	List<CourseOffering> findByTeacherIdOrderByOfferingCode(String teacherId);
+	@Query("""
+			select offering from CourseOffering offering
+			where offering.teacherId = :teacherId or offering.coTeacherId = :teacherId
+			order by offering.offeringCode
+			""")
+	List<CourseOffering> findTeachingOfferingsOrderByOfferingCode(@Param("teacherId") String teacherId);
 	List<CourseOffering> findByAdministrativeClassIdAndSemesterCodeAndStatus(
 			String administrativeClassId, String semesterCode, String status);
 	@Query("select co from CourseOffering co where co.semesterCode = :semesterCode and co.status not in ('GRADE_ONLY', 'TEACHING_RESOURCE_ONLY', 'HOMEWORK_ONLY', 'ENROLLMENT_ONLY') order by co.offeringCode")
@@ -34,6 +44,5 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
 	@Query("select distinct offering.teacherId from CourseOffering offering where offering.campusId in :campusIds and offering.teacherId is not null")
 	List<String> findDistinctTeacherIdsByCampusIdIn(@Param("campusIds") List<String> campusIds);
 	boolean existsBySemesterCodeAndOfferingCode(String semesterCode, String offeringCode);
-	boolean existsByTeacherId(String teacherId);
 	List<CourseOffering> findByCourseCode(String courseCode);
 }

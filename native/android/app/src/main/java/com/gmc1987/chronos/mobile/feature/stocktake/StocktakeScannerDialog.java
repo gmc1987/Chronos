@@ -56,19 +56,17 @@ final class StocktakeScannerDialog implements SurfaceHolder.Callback {
 
     void show() {
         dialog = new Dialog(activity);
-        LinearLayout layout = ui.page("连续扫码盘点");
-        Button close = ui.navigationButton("结束扫码");
-        close.setOnClickListener(v -> dialog.dismiss());
-        layout.addView(close);
+        LinearLayout layout = ui.vertical();
         preview = new SurfaceView(activity);
         preview.getHolder().addCallback(this);
         layout.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(260)));
         status = ui.label("请对准资产二维码", 16, UiKit.TEXT, false);
         layout.addView(status);
-        resultForm = ui.vertical();
+        resultForm = ui.insetGroup();
         resultForm.setVisibility(View.GONE);
         result = new Spinner(activity);
         result.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, new String[]{"在用", "损坏", "其他"}));
+        resultForm.addView(ui.label("盘点结果", 14, UiKit.TEXT, true));
         resultForm.addView(result);
         note = ui.input("备注（损坏或其他时必填）", false);
         resultForm.addView(note);
@@ -76,7 +74,7 @@ final class StocktakeScannerDialog implements SurfaceHolder.Callback {
         save.setOnClickListener(v -> save());
         resultForm.addView(save);
         layout.addView(resultForm);
-        dialog.setContentView(ui.scroll(layout));
+        dialog.setContentView(ui.navigationScreen("连续扫码盘点", dialog::dismiss, null, layout));
         dialog.setOnDismissListener(d -> { release(); finish.run(); });
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);

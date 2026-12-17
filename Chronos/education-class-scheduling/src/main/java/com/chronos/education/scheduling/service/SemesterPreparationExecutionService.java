@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -248,13 +249,20 @@ public class SemesterPreparationExecutionService {
 				.filter(value -> Boolean.TRUE.equals(value.getEnabled()) && value.getSubjectId() != null)
 				.filter(value -> value.getOrganizationId() == null || Objects.equals(term.getOrganizationId(), value.getOrganizationId()))
 				.collect(Collectors.groupingBy(value -> value.getSubjectId()));
-		var assignments = teachingAssignments.findAllByOrderByCreateTimeDesc().stream()
+		var termAssignments = teachingAssignments.findAllByOrderByCreateTimeDesc().stream()
 				.filter(value -> term.getId().equals(value.getAcademicTermId()))
 				.filter(value -> Boolean.TRUE.equals(value.getEnabled()))
 				.filter(value -> value.getAdministrativeClassId() != null)
 				.filter(value -> organizationId == null || administrativeClasses.findById(value.getAdministrativeClassId())
 						.map(item -> organizationId.equals(item.getCampusId())).orElse(false))
-				.limit(limit).toList();
+				.toList();
+		var leadAssignments = termAssignments.stream()
+				.filter(value -> !"ASSISTANT".equals(value.getAssignmentRole())).toList();
+		var assistantsByCourse = termAssignments.stream()
+				.filter(value -> "ASSISTANT".equals(value.getAssignmentRole()) && value.getCourseId() != null)
+				.collect(Collectors.groupingBy(value -> new ClassCourse(value.getAdministrativeClassId(), value.getCourseId()),
+						Collectors.mapping(value -> value.getTeacherId(), Collectors.toSet())));
+		var assignments = leadAssignments.stream().limit(limit).toList();
 		List<String> createdIds = new ArrayList<>();
 		int creatable = 0;
 		int ambiguousCourse = 0;
@@ -286,6 +294,25 @@ public class SemesterPreparationExecutionService {
 				missingContext++;
 				continue;
 			}
+			var assistantIds = assistantsByCourse.getOrDefault(
+					new ClassCourse(sourceClass.getId(), course.getId()), Set.of());
+			boolean ambiguousTeam = !assistantIds.isEmpty() && leadAssignments.stream()
+					.anyMatch(other -> !assignment.getTeacherId().equals(other.getTeacherId())
+							&& sourceClass.getId().equals(other.getAdministrativeClassId())
+							&& Objects.equals(assignment.getSubjectId(), other.getSubjectId())
+							&& (course.getId().equals(other.getCourseId()) || other.getCourseId() == null
+								&& catalogBySubject.getOrDefault(other.getSubjectId(), List.of()).size() == 1));
+			if (ambiguousTeam || assistantIds.size() > 1 || assistantIds.contains(teacher.getId())) {
+				missingContext++;
+				continue;
+			}
+			var assistant = assistantIds.isEmpty() ? null : teachers.findById(assistantIds.iterator().next())
+					.filter(value -> Boolean.TRUE.equals(value.getEnabled())
+							&& "ACTIVE".equals(value.getEmploymentStatus())).orElse(null);
+			if (!assistantIds.isEmpty() && assistant == null) {
+				missingContext++;
+				continue;
+			}
 			var classStudents = students.findByAdministrativeClassId(sourceClass.getId()).stream()
 					.filter(value -> "ACTIVE".equals(value.getEnrollmentStatus())).toList();
 			if (classStudents.isEmpty()) {
@@ -297,7 +324,8 @@ public class SemesterPreparationExecutionService {
 					"assignmentId", assignment.getId(),
 					"className", sourceClass.getClassName(),
 					"courseName", course.getCourseName(),
-					"teacherName", teacher.getTeacherName(),
+					"teacherName", assistant == null ? teacher.getTeacherName()
+							: teacher.getTeacherName() + "、" + assistant.getTeacherName(),
 					"studentCount", classStudents.size(),
 					"weeklyLessons", Math.max(1, assignment.getWeeklyLessons())));
 			if (dryRun) continue;
@@ -309,6 +337,10 @@ public class SemesterPreparationExecutionService {
 			command.setTeachingClassName(sourceClass.getClassName() + "-" + course.getCourseName());
 			command.setTeacherId(teacher.getId());
 			command.setTeacherName(teacher.getTeacherName());
+			if (assistant != null) {
+				command.setCoTeacherId(assistant.getId());
+				command.setCoTeacherName(assistant.getTeacherName());
+			}
 			command.setStudentCount(classStudents.size());
 			command.setWeeklyLessons(Math.max(1, assignment.getWeeklyLessons()));
 			command.setPreferredDurationPeriods(1);
@@ -335,6 +367,8 @@ public class SemesterPreparationExecutionService {
 		result.put("proposals", proposals);
 		return result;
 	}
+
+	private record ClassCourse(String classId, String courseId) {}
 
 	private long count(String sql, Object... args) {
 		Long value = jdbc.queryForObject(sql, Long.class, args);

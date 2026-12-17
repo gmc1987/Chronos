@@ -5,6 +5,7 @@ import com.chronos.education.operationagent.service.OperationAgentToolLicense;
 import com.chronos.education.scheduling.service.CollaborationManagedFileAccessPolicy;
 import com.chronos.model.vo.MenuVO;
 import com.chronos.security.IamAuthorization;
+import com.chronos.security.AccountOrganizationResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
@@ -48,14 +49,16 @@ class DeliveryBoundary implements WebMvcConfigurer {
 			"STAFF_BUSINESS_TRIP_APPROVAL", "STAFF_VEHICLE_USE_APPROVAL", "STAFF_SEAL_USE_APPROVAL",
 			"OFFICIAL_DOCUMENT_ISSUE_APPROVAL", "EDU_STUDENT_LEAVE_APPROVAL", "EDU_TEACHER_LEAVE_APPROVAL");
 	private final IamAuthorization authorization;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final CollaborationManagedFileAccessPolicy collaborationFiles;
 
 	DeliveryBoundary(CustomerLicense license, JdbcTemplate jdbc, IamAuthorization authorization,
-			CollaborationManagedFileAccessPolicy collaborationFiles) {
+			CollaborationManagedFileAccessPolicy collaborationFiles, AccountOrganizationResolver accountOrganizations) {
 		this.license = license;
 		this.jdbc = jdbc;
 		this.authorization = authorization;
 		this.collaborationFiles = collaborationFiles;
+		this.accountOrganizations = accountOrganizations;
 	}
 
 	@Bean
@@ -183,14 +186,16 @@ class DeliveryBoundary implements WebMvcConfigurer {
 				if (!license.customer() || !"EDU_ACADEMIC_APPROVER".equals(configuredRole)) return null;
 				var codes = jdbc.queryForList("SELECT flow_code FROM wf_definition WHERE id=?", String.class, definitionId);
 				if (codes.isEmpty() || !officeFlow(codes.getFirst())) return null;
+				String school = accountOrganizations.uniqueOrganizationId(initiator);
+				if (school == null) return List.of();
 				return jdbc.queryForList("""
-						SELECT DISTINCT reviewer.username FROM t_admin_user applicant
-						JOIN t_admin_user reviewer ON reviewer.organization_id=applicant.organization_id
+						SELECT DISTINCT reviewer.username FROM t_admin_user reviewer
 						JOIN t_user_role ur ON ur.user_id=reviewer.id JOIN t_role r ON r.id=ur.role_id
-						WHERE applicant.username=? AND reviewer.username<>applicant.username AND reviewer.status=1
-						  AND r.status=1 AND r.role_code='DELIVERY_SCHOOL_COLLABORATION_OFFICE_OFFICE_APPROVER_' || applicant.organization_id
+						WHERE reviewer.username<>? AND reviewer.status=1 AND r.status=1
+						  AND r.role_code='DELIVERY_SCHOOL_COLLABORATION_OFFICE_OFFICE_APPROVER_' || ?
 						ORDER BY reviewer.username
-						""", String.class, initiator);
+						""", String.class, initiator, school).stream()
+						.filter(reviewer -> school.equals(accountOrganizations.uniqueOrganizationId(reviewer))).toList();
 			}
 
 			private boolean officeFlow(String code) {
@@ -219,18 +224,18 @@ class DeliveryBoundary implements WebMvcConfigurer {
 	}
 
 	private boolean officeRole(String username, String role) {
+		String school = accountOrganizations.uniqueOrganizationId(username);
+		if (school == null) return false;
 		return Boolean.TRUE.equals(jdbc.queryForObject("""
 				SELECT EXISTS(SELECT 1 FROM t_admin_user u JOIN t_user_role ur ON ur.user_id=u.id
 				  JOIN t_role r ON r.id=ur.role_id WHERE u.username=? AND u.status=1 AND r.status=1
-				  AND r.role_code='DELIVERY_SCHOOL_COLLABORATION_OFFICE_' || ? || '_' || u.organization_id)
-				""", Boolean.class, username, role));
+				  AND r.role_code=?)
+				""", Boolean.class, username, "DELIVERY_SCHOOL_COLLABORATION_OFFICE_" + role + "_" + school));
 	}
 
 	private boolean sameOfficeSchool(String owner, String actor) {
-		return Boolean.TRUE.equals(jdbc.queryForObject("""
-				SELECT EXISTS(SELECT 1 FROM t_admin_user a JOIN t_admin_user b ON a.organization_id=b.organization_id
-				  WHERE a.username=? AND b.username=? AND b.status=1)
-				""", Boolean.class, owner, actor));
+		String school = accountOrganizations.uniqueOrganizationId(owner);
+		return school != null && school.equals(accountOrganizations.uniqueOrganizationId(actor));
 	}
 
 	@Bean

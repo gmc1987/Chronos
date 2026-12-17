@@ -41,6 +41,7 @@ public class ClassSchedulingService {
 	private final AcademicCalendarService academicCalendar;
 	private final ExamResourceReservationService examReservations;
 	private final EducationResourceTransactionLock resourceLock;
+	private final SchedulePlanVersionService versionService;
 
 	public ClassSchedulingService(
 			CourseOfferingRepository offerings,
@@ -53,7 +54,8 @@ public class ClassSchedulingService {
 			StudentProfileRepository students,
 			AcademicCalendarService academicCalendar,
 			ExamResourceReservationService examReservations,
-			EducationResourceTransactionLock resourceLock) {
+			EducationResourceTransactionLock resourceLock,
+			SchedulePlanVersionService versionService) {
 		this.offerings = offerings;
 		this.administrativeClasses = administrativeClasses;
 		this.classrooms = classrooms;
@@ -65,6 +67,7 @@ public class ClassSchedulingService {
 		this.academicCalendar = academicCalendar;
 		this.examReservations = examReservations;
 		this.resourceLock = resourceLock;
+		this.versionService = versionService;
 	}
 
 	@Transactional(readOnly = true)
@@ -81,6 +84,7 @@ public class ClassSchedulingService {
 	@Transactional
 	public CourseOffering saveOffering(String id, CourseOffering command) {
 		validateOffering(command);
+		resourceLock.lockSemester(command.getSemesterCode().trim());
 		CourseOffering value = id == null
 				? new CourseOffering()
 				: offerings.findById(id).orElseThrow(() -> new IllegalArgumentException("教学任务不存在"));
@@ -103,11 +107,31 @@ public class ClassSchedulingService {
 					|| !java.util.Objects.equals(value.getCampusId(), command.getCampusId()))) {
 			throw new IllegalArgumentException("开课计划生成的任务不能变更学期、机构、行政班或课程");
 		}
+		String coTeacherId = command.getCoTeacherId() == null ? value.getCoTeacherId()
+				: command.getCoTeacherId().isBlank() ? null : command.getCoTeacherId().trim();
+		if (command.getTeacherId().trim().equals(coTeacherId)) {
+			throw new IllegalArgumentException("主讲教师和协同教师不能是同一人");
+		}
+		if (value.getCoTeacherId() != null && (!value.getSemesterCode().equals(command.getSemesterCode().trim())
+				|| !java.util.Objects.equals(value.getCampusId(), command.getCampusId()))) {
+			throw new IllegalArgumentException("共同授课任务不能直接变更学期或校区，请重新创建教学任务");
+		}
+		boolean teachingTeamChanged = !java.util.Objects.equals(coTeacherId, value.getCoTeacherId())
+				|| coTeacherId != null && !command.getTeacherId().trim().equals(value.getTeacherId());
+		if (id != null && teachingTeamChanged && (entries.countByOfferingId(id) > 0
+				|| versionService.latestPublishedEntries(value.getSemesterCode()).stream()
+					.anyMatch(entry -> id.equals(entry.getOfferingId())))) {
+			throw new IllegalStateException("教学任务已进入草稿或已发布课表，请先清理相关排课再调整共同授课教师");
+		}
 		value.setSemesterCode(command.getSemesterCode().trim());
 		value.setOfferingCode(command.getOfferingCode().trim());
 		value.setCourseCode(command.getCourseCode().trim());
 		value.setCourseName(command.getCourseName().trim());
 		value.setTeachingClassName(command.getTeachingClassName().trim());
+		if (command.getCoTeacherId() != null) {
+			value.setCoTeacherId(coTeacherId);
+			value.setCoTeacherName(coTeacherId == null ? null : required(command.getCoTeacherName(), "协同教师姓名"));
+		}
 		value.setTeacherId(command.getTeacherId().trim());
 		value.setTeacherName(command.getTeacherName().trim());
 		value.setStudentCount(command.getStudentCount());
@@ -298,8 +322,9 @@ public class ClassSchedulingService {
 			throw new IllegalStateException("教室在所选时段不可用");
 		}
 		String weekPattern = command.weekPattern() == null ? "ALL" : command.weekPattern();
-		boolean teacherForbidden = teacherConstraints
-				.findBySemesterCodeAndTeacherId(command.semesterCode(), offering.getTeacherId()).stream()
+		boolean teacherForbidden = offering.teachingTeacherIds().stream()
+				.flatMap(teacherId -> teacherConstraints
+						.findBySemesterCodeAndTeacherId(command.semesterCode(), teacherId).stream())
 				.filter(item -> "FORBIDDEN".equals(item.getConstraintType()))
 				.anyMatch(item -> item.getDayOfWeek().equals(command.dayOfWeek())
 						&& item.getPeriodNo() >= command.periodNo()
@@ -317,18 +342,20 @@ public class ClassSchedulingService {
 				id);
 		Set<String> targetStudentIds = enrolledStudentIds(command.offeringId());
 		// 已发布考试反向占用具体日期资源，不能再通过新增周课表绕过发布检查。
-		examReservations.assertWeeklyCourseAvailable(
-				command.semesterCode(),
-				classroom.getCampusId(),
-				command.dayOfWeek(),
-				command.periodNo(),
-				duration,
-				command.startWeek(),
-				command.endWeek(),
-				weekPattern,
-				command.classroomId(),
-				offering.getTeacherId(),
-				targetStudentIds);
+		for (String teacherId : offering.teachingTeacherIds()) {
+			examReservations.assertWeeklyCourseAvailable(
+					command.semesterCode(),
+					classroom.getCampusId(),
+					command.dayOfWeek(),
+					command.periodNo(),
+					duration,
+					command.startWeek(),
+					command.endWeek(),
+					weekPattern,
+					command.classroomId(),
+					teacherId,
+					targetStudentIds);
+		}
 		for (ScheduleEntry existing : overlapping) {
 			if (!weekPatternsOverlap(existing.getWeekPattern(), weekPattern)) {
 				continue;
@@ -340,7 +367,7 @@ public class ClassSchedulingService {
 			if (existing.getOfferingId().equals(command.offeringId())) {
 				throw new IllegalStateException("排课冲突：该教学班在相同时间已有课程");
 			}
-			if (occupied != null && occupied.getTeacherId().equals(offering.getTeacherId())) {
+			if (occupied != null && offering.teachingTeacherIds().stream().anyMatch(occupied::includesTeacher)) {
 				throw new IllegalStateException("排课冲突：教师在相同时间已有课程");
 			}
 			if (!targetStudentIds.isEmpty()
@@ -484,7 +511,7 @@ public class ClassSchedulingService {
 				offering.getOfferingCode(),
 				offering.getCourseName(),
 				offering.getTeachingClassName(),
-				offering.getTeacherName(),
+				offering.displayTeacherNames(),
 				classroom.getId(),
 				classroom.getRoomName(),
 				entry.getDayOfWeek(),
@@ -505,7 +532,7 @@ public class ClassSchedulingService {
 		return switch (dimension) {
 			case "ALL", "CLASSROOM" -> Set.of();
 			case "TEACHER" -> offeringById.values().stream()
-					.filter(item -> targetId.equals(item.getTeacherId()))
+					.filter(item -> item.includesTeacher(targetId))
 					.map(CourseOffering::getId)
 					.collect(Collectors.toSet());
 			case "TEACHING_CLASS" -> offeringById.containsKey(targetId)

@@ -20,6 +20,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chronos.education.scheduling.dao.AcademicTermRepository;
 import com.chronos.education.scheduling.dao.ClassroomRepository;
@@ -526,8 +528,9 @@ class AutoSchedulingServiceTest {
 		verify(members).findByOfferingIdInAndEnrollmentStatus(anyList(), eq("ENROLLED"));
 	}
 
-	@Test
-	void preservesTeacherAndStudentHardConflictsWhenUsingSchedulingIndex() throws Exception {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void preservesTeacherAndStudentHardConflictsWhenUsingSchedulingIndex(boolean coTeaching) throws Exception {
 		ScheduleCandidatePlanRepository candidates = mock(ScheduleCandidatePlanRepository.class);
 		ScheduleEntryRepository entries = mock(ScheduleEntryRepository.class);
 		CourseOfferingRepository offerings = mock(CourseOfferingRepository.class);
@@ -539,7 +542,11 @@ class AutoSchedulingServiceTest {
 		AtomicReference<ScheduleCandidatePlan> savedCandidate = new AtomicReference<>();
 		List<CourseOffering> offeringRows = offerings(3);
 		// 第三个任务与第一个任务教师相同；第二个任务与第一个任务学生相同。
-		offeringRows.get(2).setTeacherId(offeringRows.getFirst().getTeacherId());
+		if (coTeaching) {
+			offeringRows.get(2).setCoTeacherId(offeringRows.getFirst().getTeacherId());
+		} else {
+			offeringRows.get(2).setTeacherId(offeringRows.getFirst().getTeacherId());
+		}
 		TeachingClassMember firstMember = member("offering-0", "student-1");
 		TeachingClassMember secondMember = member("offering-1", "student-1");
 		when(terms.findByTermCode("2026-2027-1")).thenReturn(Optional.of(new AcademicTerm()));
@@ -682,6 +689,7 @@ class AutoSchedulingServiceTest {
 			classroom.setCampusId("campus-1");
 			classroom.setCapacity(50);
 			classroom.setEnabled(true);
+			classroom.setSchedulingEnabled(true);
 			values.add(classroom);
 		}
 		return values;

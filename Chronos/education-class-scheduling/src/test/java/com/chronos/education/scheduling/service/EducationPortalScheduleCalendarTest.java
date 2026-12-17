@@ -1,5 +1,6 @@
 package com.chronos.education.scheduling.service;
 
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IEmployeeAssignmentRepository;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IAdminUserRepository;
@@ -40,6 +41,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class EducationPortalScheduleCalendarTest {
@@ -85,7 +88,7 @@ class EducationPortalScheduleCalendarTest {
 				occurrences,
 				assignments,
 				organizations,
-				mock(IAdminUserRepository.class));
+				new AccountOrganizationResolver(mock(IAdminUserRepository.class), assignments, organizations));
 	}
 
 	@Test
@@ -100,8 +103,9 @@ class EducationPortalScheduleCalendarTest {
 		assertThat(data).doesNotContainKey("teacherSummary");
 	}
 
-	@Test
-	void calendarIncludesBellTimesForPreparingLesson() {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void calendarIncludesBellTimesForPreparingLesson(boolean coTeaching) {
 		LocalDate date = LocalDate.of(2026, 9, 21);
 		AcademicTerm term = new AcademicTerm();
 		ReflectionTestUtils.setField(term, "id", "term-1");
@@ -124,7 +128,10 @@ class EducationPortalScheduleCalendarTest {
 
 		CourseOffering offering = new CourseOffering();
 		ReflectionTestUtils.setField(offering, "id", "offering-1");
-		offering.setTeacherId("teacher-1");
+		offering.setTeacherId(coTeaching ? "lead-teacher" : "teacher-1");
+		if (coTeaching) {
+			offering.setCoTeacherId("teacher-1");
+		}
 		when(offerings.findBySemesterCodeOrderByOfferingCode("2026-FALL"))
 				.thenReturn(List.of(offering));
 		Classroom classroom = new Classroom();

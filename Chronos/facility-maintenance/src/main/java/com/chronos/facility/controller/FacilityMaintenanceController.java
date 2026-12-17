@@ -22,6 +22,7 @@ import com.chronos.facility.model.dto.FacilityDtos.CreateMaterialRequest;
 import com.chronos.facility.model.dto.FacilityDtos.CreateRepairOrder;
 import com.chronos.facility.model.dto.FacilityDtos.MaterialRequestView;
 import com.chronos.facility.model.dto.FacilityDtos.MaterialView;
+import com.chronos.facility.model.dto.FacilityDtos.OrganizationOption;
 import com.chronos.facility.model.dto.FacilityDtos.RepairOrderView;
 import com.chronos.facility.service.FacilityMaintenanceService;
 
@@ -32,6 +33,12 @@ public class FacilityMaintenanceController {
 
 	public FacilityMaintenanceController(FacilityMaintenanceService service) {
 		this.service = service;
+	}
+
+	@GetMapping("/repair-organizations")
+	@PreAuthorize("isAuthenticated()")
+	public ResultData<List<OrganizationOption>> repairOrganizations(Principal principal) {
+		return ok(service.repairOrganizations(principal.getName()));
 	}
 
 	@PostMapping("/repair-orders")

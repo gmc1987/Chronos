@@ -153,8 +153,8 @@ public class AutoSchedulingService {
 		GenerationRequest request = validate(command, policy, term.getWeekCount());
 		List<ScheduleEntry> baseline = versionService.entriesInCampuses(current(request.semesterCode()), campuses);
 		String baselineHash = hash(baseline);
-		List<CourseOffering> semesterOfferings = offerings
-				.findBySemesterCodeOrderByOfferingCode(request.semesterCode()).stream()
+		List<CourseOffering> allOfferings = offerings.findBySemesterCodeOrderByOfferingCode(request.semesterCode());
+		List<CourseOffering> semesterOfferings = allOfferings.stream()
 				.filter(offering -> "ACTIVE".equals(offering.getStatus()))
 				.filter(offering -> campuses.contains(offering.getCampusId()))
 				.toList();
@@ -164,7 +164,7 @@ public class AutoSchedulingService {
 		}
 		Set<String> teacherIds = semesterOfferings.stream()
 				.filter(offering -> targetIds.contains(offering.getId()))
-				.map(CourseOffering::getTeacherId)
+				.flatMap(offering -> offering.teachingTeacherIds().stream())
 				.collect(Collectors.toSet());
 		if (runConstraints.teacherSlots().stream()
 				.anyMatch(rule -> !teacherIds.contains(rule.teacherId())
@@ -213,6 +213,8 @@ public class AutoSchedulingService {
 						!= runConstraints.slotExclusions().size()) {
 			throw new IllegalArgumentException("组合禁排规则不在当前排课范围或存在重复");
 		}
+		Map<String, CourseOffering> offeringById = allOfferings.stream()
+				.collect(Collectors.toMap(CourseOffering::getId, value -> value));
 		List<ScheduleCandidateView> result = new ArrayList<>();
 		for (int index = 0; index < request.candidateCount(); index++) {
 			checkCancelled(cancelled);
@@ -234,7 +236,8 @@ public class AutoSchedulingService {
 					"weekdays", request.weekdays(),
 					"periodsPerDay", request.periodsPerDay(),
 					"startWeek", request.startWeek(),
-					"endWeek", request.endWeek())));
+					"endWeek", request.endWeek(),
+					"teachingTeams", teachingTeams(generated.entries(), offeringById))));
 			candidate.setBaselineHash(baselineHash);
 			candidate.setSnapshotJson(write(generated.entries()));
 			candidate.setMetricsJson(write(generated.metrics()));
@@ -368,6 +371,7 @@ public class AutoSchedulingService {
 		if (candidate.getUnscheduledLessons() > 0) {
 			throw new IllegalStateException("候选方案仍有未排课课时，不能应用");
 		}
+		versionService.lockScheduleResources(candidate.getSemesterCode());
 		var term = terms.findForUpdateByTermCode(candidate.getSemesterCode())
 				.orElseThrow(() -> new IllegalArgumentException("学期不存在"));
 		Set<String> campuses = versionService.termCampuses(term);
@@ -383,6 +387,7 @@ public class AutoSchedulingService {
 		Map<String, CourseOffering> currentOfferings = offerings
 				.findBySemesterCodeOrderByOfferingCode(candidate.getSemesterCode()).stream()
 				.collect(Collectors.toMap(CourseOffering::getId, value -> value));
+		assertTeachingTeamsCurrent(candidate, snapshot, currentOfferings);
 		Map<String, Classroom> currentRooms = classrooms.findAll().stream()
 				.collect(Collectors.toMap(Classroom::getId, value -> value));
 		for (ScheduleEntry entry : snapshot) {
@@ -692,6 +697,8 @@ public class AutoSchedulingService {
 					.filter(entry -> !"CANCELLED".equals(entry.getStatus()))
 					.mapToInt(entry -> entry.getDurationPeriods() == null ? 1 : entry.getDurationPeriods())
 					.sum();
+			List<TeacherTimeConstraint> offeringConstraints = offering.teachingTeacherIds().stream()
+					.flatMap(id -> teacherConstraints.getOrDefault(id, List.of()).stream()).toList();
 			int requiredLessons = Math.max(0, offering.getWeeklyLessons() - lockedLessons);
 			int preferredDuration = Math.max(1, localDurations.getOrDefault(offering.getId(),
 					offering.getPreferredDurationPeriods() == null ? 1
@@ -704,20 +711,20 @@ public class AutoSchedulingService {
 						slots,
 						availableRooms,
 						schedulingIndex,
-						teacherConstraints.getOrDefault(offering.getTeacherId(), List.of()),
+						offeringConstraints,
 						periodsByCampus, termCampusIds, request,
 						duration,
 						roomUnavailableSlots,
-						teacherById.get(offering.getTeacherId()),
+						teacherById,
 						policy, activeWeeks, runConstraints.softPriorities(), slotExclusions);
 				if (placement == null && duration == 2
 						&& localDurations.containsKey(offering.getId())) {
 					duration = 1;
 					placement = bestPlacement(
 							offering, slots, availableRooms, schedulingIndex,
-							teacherConstraints.getOrDefault(offering.getTeacherId(), List.of()),
+							offeringConstraints,
 							periodsByCampus, termCampusIds, request, duration, roomUnavailableSlots,
-							teacherById.get(offering.getTeacherId()), policy,
+							teacherById, policy,
 							activeWeeks, runConstraints.softPriorities(), slotExclusions);
 				}
 				if (placement == null) {
@@ -758,8 +765,8 @@ public class AutoSchedulingService {
 				teacherGapPenalty += placement.teacherGaps();
 				scopedPreferenceAdjustment += placement.preferenceAdjustment();
 				if (placement.teacherDayLoad() > 0
-						&& runConstraints.softPriorities().contains(
-								new ScheduleRunConstraints.SoftPriority("SAME_DAY", offering.getTeacherId()))) {
+						&& offering.teachingTeacherIds().stream().anyMatch(id -> runConstraints.softPriorities()
+								.contains(new ScheduleRunConstraints.SoftPriority("SAME_DAY", id)))) {
 					teacherDayConcentrationHits++;
 				}
 			}
@@ -809,7 +816,7 @@ public class AutoSchedulingService {
 			CourseOffering offering, String offeringId) {
 		return "OFFERING".equals(rule.targetType())
 				? rule.targetId().equals(offeringId)
-				: offering != null && rule.targetId().equals(offering.getTeacherId());
+				: offering != null && offering.includesTeacher(rule.targetId());
 	}
 
 	private void checkCancelled(BooleanSupplier cancelled) {
@@ -829,16 +836,17 @@ public class AutoSchedulingService {
 			GenerationRequest request,
 			int duration,
 			List<ClassroomUnavailableSlot> roomUnavailableSlots,
-			TeacherAcademicProfile teacher,
+			Map<String, TeacherAcademicProfile> teacherById,
 			SchedulePolicy policy,
 			long weeks,
 			List<ScheduleRunConstraints.SoftPriority> softPriorities,
 			List<ScheduleRunConstraints.SlotExclusion> slotExclusions) {
 		Placement best = null;
 		Set<String> priorities = softPriorities.stream()
-				.filter(rule -> offering.getTeacherId().equals(rule.teacherId()))
+				.filter(rule -> offering.includesTeacher(rule.teacherId()))
 				.map(ScheduleRunConstraints.SoftPriority::kind)
 				.collect(Collectors.toSet());
+		List<String> teachingTeacherIds = offering.teachingTeacherIds();
 		for (Slot slot : slots) {
 			if (slotExclusions.stream().anyMatch(rule ->
 					rule.dayOfWeek() == slot.day()
@@ -846,18 +854,21 @@ public class AutoSchedulingService {
 							&& rule.periodNo() < slot.period() + duration
 							&& ("OFFERING".equals(rule.targetType())
 									? rule.targetId().equals(offering.getId())
-									: rule.targetId().equals(offering.getTeacherId())))) {
+									: offering.includesTeacher(rule.targetId())))) {
 				continue;
 			}
-			int maxDaily = teacher == null || teacher.getMaxDailyLessons() == null
-					? policy.getDefaultMaxDailyLessons() : teacher.getMaxDailyLessons();
-			int maxConsecutive = teacher == null || teacher.getMaxConsecutiveLessons() == null
-					? policy.getDefaultMaxConsecutiveLessons() : teacher.getMaxConsecutiveLessons();
-			if (schedulingIndex.teacherDayLoad(offering, slot, weeks) + duration > maxDaily
-					|| schedulingIndex.teacherWeeklyLoad(offering, weeks) + duration
-							> (teacher == null || teacher.getMaxWeeklyLessons() == null
-									? policy.getDefaultMaxWeeklyLessons() : teacher.getMaxWeeklyLessons())
-					|| schedulingIndex.consecutiveLoad(offering, slot, duration, weeks) > maxConsecutive) {
+			if (teachingTeacherIds.stream().anyMatch(id -> {
+				var teacher = teacherById.get(id);
+				int maxDaily = teacher == null || teacher.getMaxDailyLessons() == null
+						? policy.getDefaultMaxDailyLessons() : teacher.getMaxDailyLessons();
+				int maxWeekly = teacher == null || teacher.getMaxWeeklyLessons() == null
+						? policy.getDefaultMaxWeeklyLessons() : teacher.getMaxWeeklyLessons();
+				int maxConsecutive = teacher == null || teacher.getMaxConsecutiveLessons() == null
+						? policy.getDefaultMaxConsecutiveLessons() : teacher.getMaxConsecutiveLessons();
+				return schedulingIndex.teacherDayLoad(id, slot, weeks) + duration > maxDaily
+						|| schedulingIndex.teacherWeeklyLoad(id, weeks) + duration > maxWeekly
+						|| schedulingIndex.consecutiveLoad(id, slot, duration, weeks) > maxConsecutive;
+			})) {
 				continue;
 			}
 			if (forbidden(teacherConstraints, slot, duration)) {
@@ -875,15 +886,23 @@ public class AutoSchedulingService {
 						room.getCampusId(), campus -> academicCalendar.schedulablePeriodNumbers(
 								request.semesterCode(), campus, request.periodsPerDay()));
 				if (!consecutivePeriodsAllowed(allowedPeriods, slot.period(), duration)
-						|| schedulingIndex.violatesCampusTravelGap(offering, room, slot, duration,
-								policy.getMinimumCampusTravelPeriods(), weeks)) {
+						|| teachingTeacherIds.stream().anyMatch(id ->
+								schedulingIndex.violatesCampusTravelGap(id, room, slot, duration,
+										policy.getMinimumCampusTravelPeriods(), weeks))) {
 					continue;
 				}
 				int sameDay = schedulingIndex.sameCourseDayCount(offering, slot, weeks);
-				int teacherDayLoad = schedulingIndex.teacherDayLoad(offering, slot, weeks);
-				int consecutiveLoad = schedulingIndex.consecutiveLoad(offering, slot, duration, weeks);
-				int campusSwitches = schedulingIndex.campusSwitches(offering, room, slot, weeks);
-				int teacherGaps = schedulingIndex.teacherGapIncrease(offering, slot, duration, weeks);
+				int teacherDayLoad = 0;
+				int consecutiveLoad = 0;
+				int campusSwitches = 0;
+				int teacherGaps = 0;
+				for (String teacherId : teachingTeacherIds) {
+					teacherDayLoad += schedulingIndex.teacherDayLoad(teacherId, slot, weeks);
+					consecutiveLoad = Math.max(consecutiveLoad,
+							schedulingIndex.consecutiveLoad(teacherId, slot, duration, weeks));
+					campusSwitches += schedulingIndex.campusSwitches(teacherId, room, slot, weeks);
+					teacherGaps += schedulingIndex.teacherGapIncrease(teacherId, slot, duration, weeks);
+				}
 				boolean preferred = preferred(teacherConstraints, slot);
 				int preferenceAdjustment = -(priorities.contains("CAMPUS_SWITCH")
 						? campusSwitches * Math.min(policy.getCampusSwitchPenalty(), 25) : 0)
@@ -1268,6 +1287,31 @@ public class AutoSchedulingService {
 		}
 	}
 
+	private Map<String, List<String>> teachingTeams(List<ScheduleEntry> snapshot, Map<String, CourseOffering> offeringById) {
+		Map<String, List<String>> teams = new LinkedHashMap<>();
+		snapshot.stream().map(ScheduleEntry::getOfferingId).distinct().sorted().forEach(id -> {
+			CourseOffering offering = offeringById.get(id);
+			if (offering != null) {
+				teams.put(id, offering.teachingTeacherIds());
+			}
+		});
+		return teams;
+	}
+
+	private void assertTeachingTeamsCurrent(ScheduleCandidatePlan candidate, List<ScheduleEntry> snapshot,
+			Map<String, CourseOffering> currentOfferings) {
+		Map<String, List<String>> teams = teachingTeams(snapshot, currentOfferings);
+		String scopeJson = candidate.getScopeJson();
+		Object savedTeams = scopeJson == null || scopeJson.isBlank() ? null : read(scopeJson, Map.class).get("teachingTeams");
+		// 历史方案缺少教师快照，保留单教师方案兼容性。
+		boolean changed = savedTeams == null
+				? teams.values().stream().anyMatch(team -> team.size() > 1)
+				: !savedTeams.equals(teams);
+		if (changed) {
+			throw new IllegalStateException("教学任务的授课教师已变化，请重新生成候选方案");
+		}
+	}
+
 	private String hash(List<ScheduleEntry> values) {
 		String canonical = values.stream()
 				.sorted(entryComparator())
@@ -1408,7 +1452,9 @@ public class AutoSchedulingService {
 				String slot = slot(entry.getDayOfWeek(), entry.getPeriodNo() + offset);
 				roomSlots.merge(slot + "|" + entry.getClassroomId(), weeks, (a, b) -> a | b);
 				offeringSlots.merge(slot + "|" + entry.getOfferingId(), weeks, (a, b) -> a | b);
-				teacherSlots.merge(slot + "|" + offering.getTeacherId(), weeks, (a, b) -> a | b);
+				for (String teacherId : offering.teachingTeacherIds()) {
+					teacherSlots.merge(slot + "|" + teacherId, weeks, (a, b) -> a | b);
+				}
 				studentIds.getOrDefault(entry.getOfferingId(), Set.of())
 						.forEach(studentId -> studentSlots.merge(slot + "|" + studentId,
 								weeks, (a, b) -> a | b));
@@ -1418,20 +1464,22 @@ public class AutoSchedulingService {
 				String suffix = "|" + week;
 				offeringDayCounts.merge(entry.getOfferingId() + "|" + entry.getDayOfWeek() + suffix,
 						1, Integer::sum);
-				teacherDayCounts.merge(offering.getTeacherId() + "|" + entry.getDayOfWeek() + suffix,
-						duration, Integer::sum);
-				teacherWeeklyCounts.merge(offering.getTeacherId() + suffix, duration, Integer::sum);
-				String teacherDay = offering.getTeacherId() + "|" + entry.getDayOfWeek() + suffix;
-				Set<Integer> periods = teacherDayPeriods.computeIfAbsent(teacherDay,
-						key -> new HashSet<>());
-				for (int offset = 0; offset < duration; offset++) {
-					periods.add(entry.getPeriodNo() + offset);
-					teacherDayPeriodCampuses.computeIfAbsent(teacherDay, key -> new HashMap<>())
-							.put(entry.getPeriodNo() + offset,
-									campusId);
+				for (String teacherId : offering.teachingTeacherIds()) {
+					teacherDayCounts.merge(teacherId + "|" + entry.getDayOfWeek() + suffix,
+							duration, Integer::sum);
+					teacherWeeklyCounts.merge(teacherId + suffix, duration, Integer::sum);
+					String teacherDay = teacherId + "|" + entry.getDayOfWeek() + suffix;
+					Set<Integer> periods = teacherDayPeriods.computeIfAbsent(teacherDay,
+							key -> new HashSet<>());
+					for (int offset = 0; offset < duration; offset++) {
+						periods.add(entry.getPeriodNo() + offset);
+						teacherDayPeriodCampuses.computeIfAbsent(teacherDay, key -> new HashMap<>())
+								.put(entry.getPeriodNo() + offset,
+										campusId);
+					}
+					teacherDayCampuses.computeIfAbsent(teacherDay, key -> new HashSet<>())
+							.add(campusId);
 				}
-				teacherDayCampuses.computeIfAbsent(teacherDay, key -> new HashSet<>())
-						.add(campusId);
 			}
 		}
 
@@ -1442,6 +1490,8 @@ public class AutoSchedulingService {
 				if (occupied(roomSlots, slotKey + "|" + room.getId(), weeks)
 						|| occupied(offeringSlots, slotKey + "|" + offering.getId(), weeks)
 						|| occupied(teacherSlots, slotKey + "|" + offering.getTeacherId(), weeks)
+						|| (offering.getCoTeacherId() != null
+							&& occupied(teacherSlots, slotKey + "|" + offering.getCoTeacherId(), weeks))
 						|| studentIds.getOrDefault(offering.getId(), Set.of()).stream()
 								.anyMatch(studentId -> occupied(studentSlots,
 										slotKey + "|" + studentId, weeks))) {
@@ -1459,12 +1509,12 @@ public class AutoSchedulingService {
 			return maxCount(offeringDayCounts, offering.getId() + "|" + slot.day(), weeks);
 		}
 
-		private int teacherDayLoad(CourseOffering offering, Slot slot, long weeks) {
-			return maxCount(teacherDayCounts, offering.getTeacherId() + "|" + slot.day(), weeks);
+		private int teacherDayLoad(String teacherId, Slot slot, long weeks) {
+			return maxCount(teacherDayCounts, teacherId + "|" + slot.day(), weeks);
 		}
 
-		private int teacherWeeklyLoad(CourseOffering offering, long weeks) {
-			return maxCount(teacherWeeklyCounts, offering.getTeacherId(), weeks);
+		private int teacherWeeklyLoad(String teacherId, long weeks) {
+			return maxCount(teacherWeeklyCounts, teacherId, weeks);
 		}
 
 		private int maxCount(Map<String, Integer> counts, String prefix, long weeks) {
@@ -1476,11 +1526,11 @@ public class AutoSchedulingService {
 			return maximum;
 		}
 
-		private int consecutiveLoad(CourseOffering offering, Slot slot, int duration, long weeks) {
+		private int consecutiveLoad(String teacherId, Slot slot, int duration, long weeks) {
 			int largest = 0;
 			for (long remaining = weeks; remaining != 0; remaining &= remaining - 1) {
 				Set<Integer> periods = new HashSet<>(teacherDayPeriods.getOrDefault(
-						offering.getTeacherId() + "|" + slot.day() + "|"
+						teacherId + "|" + slot.day() + "|"
 								+ Long.numberOfTrailingZeros(remaining), Set.of()));
 				for (int offset = 0; offset < duration; offset++) {
 					periods.add(slot.period() + offset);
@@ -1496,11 +1546,11 @@ public class AutoSchedulingService {
 			return largest;
 		}
 
-		private int campusSwitches(CourseOffering offering, Classroom room, Slot slot, long weeks) {
+		private int campusSwitches(String teacherId, Classroom room, Slot slot, long weeks) {
 			String campus = room.getCampusId();
 			for (long remaining = weeks; remaining != 0; remaining &= remaining - 1) {
 				Set<String> campuses = teacherDayCampuses.getOrDefault(
-						offering.getTeacherId() + "|" + slot.day() + "|"
+						teacherId + "|" + slot.day() + "|"
 								+ Long.numberOfTrailingZeros(remaining), Set.of());
 				if (scopedPreferences
 						? campuses.stream().anyMatch(other -> !campus.equals(other))
@@ -1512,7 +1562,7 @@ public class AutoSchedulingService {
 		}
 
 		private boolean violatesCampusTravelGap(
-				CourseOffering offering,
+				String teacherId,
 				Classroom room,
 				Slot slot,
 				int duration,
@@ -1524,7 +1574,7 @@ public class AutoSchedulingService {
 			int start = slot.period();
 			int end = slot.period() + duration - 1;
 			for (long remaining = weeks; remaining != 0; remaining &= remaining - 1) {
-				String teacherDay = offering.getTeacherId() + "|" + slot.day() + "|"
+				String teacherDay = teacherId + "|" + slot.day() + "|"
 						+ Long.numberOfTrailingZeros(remaining);
 				Map<Integer, String> occupied = teacherDayPeriodCampuses.getOrDefault(
 						teacherDay, Map.of());
@@ -1543,11 +1593,11 @@ public class AutoSchedulingService {
 			return false;
 		}
 
-		private int teacherGapIncrease(CourseOffering offering, Slot slot, int duration, long weeks) {
+		private int teacherGapIncrease(String teacherId, Slot slot, int duration, long weeks) {
 			int maximum = 0;
 			for (long remaining = weeks; remaining != 0; remaining &= remaining - 1) {
 				Set<Integer> before = teacherDayPeriods.getOrDefault(
-						offering.getTeacherId() + "|" + slot.day() + "|"
+						teacherId + "|" + slot.day() + "|"
 								+ Long.numberOfTrailingZeros(remaining), Set.of());
 				int previous = gapCount(before);
 				Set<Integer> after = new HashSet<>(before);

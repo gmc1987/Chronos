@@ -195,23 +195,30 @@ public class TeachingHoursService {
 				.collect(Collectors.toMap(item -> item.getId(), item -> item.getTeacherName()));
 		Map<String, Map<Integer, BellPeriod>> bellPeriods = new HashMap<>();
 		return dates.stream().filter(item -> offerings.containsKey(item.entry().offeringId()))
-				.map(item -> {
+				.flatMap(item -> {
 					var offering = offerings.get(item.entry().offeringId());
 					var timetable = bellPeriods.computeIfAbsent(offering.getCampusId(),
 							campus -> periodMap(ctx.term().getId(), campus));
-					return lesson(item, offering, changes.get(item.exceptionId()), timetable, substitutes, makeupKeys);
+					return offering.teachingTeacherIds(item.substituteTeacherId()).stream()
+							.map(teacherId -> lesson(item, offering, changes.get(item.exceptionId()), timetable,
+									substitutes, makeupKeys, teacherId));
 				}).toList();
 	}
 
 	private Lesson lesson(ScheduleOccurrenceView item, CourseOffering offering, ScheduleDateException change,
-			Map<Integer, BellPeriod> timetable, Map<String, String> substitutes, Set<String> pending) {
+			Map<Integer, BellPeriod> timetable, Map<String, String> substitutes, Set<String> pending, String teacherId) {
 		boolean incoming = Set.of("MOVED_IN", "MAKEUP").contains(item.occurrenceStatus());
 		String key = incoming ? item.occurrenceKey() + "@" + item.exceptionId() : item.occurrenceKey();
 		boolean stopped = Set.of("CANCELLED", "MOVED_OUT").contains(item.occurrenceStatus());
 		int count = stopped ? 0 : Math.max(1, item.entry().durationPeriods() == null ? 1 : item.entry().durationPeriods());
-		String teacherId = item.substituteTeacherId() == null ? offering.getTeacherId() : item.substituteTeacherId();
-		String teacherName = item.substituteTeacherId() == null ? offering.getTeacherName()
-				: substitutes.getOrDefault(item.substituteTeacherId(), "代课教师");
+		boolean coTeacher = teacherId.equals(offering.getCoTeacherId());
+		// 主讲历史确认键保持不变，协同教师使用独立的课次确认键。
+		if (coTeacher) {
+			key += "@co";
+		}
+		String originalName = coTeacher ? offering.getCoTeacherName() : offering.getTeacherName();
+		String teacherName = item.substituteTeacherId() == null || coTeacher ? originalName
+				: substitutes.getOrDefault(teacherId, "代课教师");
 		Integer minutes = minutes(timetable, item.effectivePeriodNo(), count);
 		var finalPeriod = timetable.get(item.effectivePeriodNo() + count - 1);
 		String status = pending.contains(item.occurrenceKey()) && stopped ? "PENDING_MAKEUP" : item.occurrenceStatus();
@@ -220,7 +227,7 @@ public class TeachingHoursService {
 				.getBytes(StandardCharsets.UTF_8)).toString();
 		return new Lesson(key, item.entry().id(), offering.getCampusId(), item.date(),
 				change == null ? item.date() : change.getSourceDate(), offering.getId(), item.entry().teachingClassName(),
-				offering.getCourseCode(), item.entry().courseName(), teacherId, teacherName, offering.getTeacherName(),
+				offering.getCourseCode(), item.entry().courseName(), teacherId, teacherName, originalName,
 				item.effectivePeriodNo(), count, minutes, finalPeriod == null ? null : finalPeriod.getEndTime(),
 				status, item.exceptionId(), item.reason(), token);
 	}

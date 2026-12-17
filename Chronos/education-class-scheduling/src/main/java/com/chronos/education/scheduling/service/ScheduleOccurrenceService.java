@@ -189,7 +189,7 @@ public class ScheduleOccurrenceService {
 				offering == null ? "" : offering.getOfferingCode(),
 				offering == null ? "未知课程" : offering.getCourseName(),
 				offering == null ? "" : offering.getTeachingClassName(),
-				offering == null ? "" : offering.getTeacherName(),
+				offering == null ? "" : offering.displayTeacherNames(),
 				entry.getClassroomId(),
 				classroom == null ? "" : classroom.getRoomName(),
 				entry.getDayOfWeek(),
@@ -612,14 +612,13 @@ public class ScheduleOccurrenceService {
 		String classroomId = command.getTargetClassroomId() == null
 				? source.getClassroomId()
 				: command.getTargetClassroomId();
-		String teacherId = "SUBSTITUTE".equals(command.getExceptionType())
-				? command.getSubstituteTeacherId()
-				: sourceOffering.getTeacherId();
+		String substituteId = "SUBSTITUTE".equals(command.getExceptionType()) ? command.getSubstituteTeacherId() : null;
+		List<String> teacherIds = sourceOffering.teachingTeacherIds(substituteId);
 		if ("SUBSTITUTE".equals(command.getExceptionType())
-				&& teacherId.equals(sourceOffering.getTeacherId())) {
+				&& sourceOffering.includesTeacher(substituteId)) {
 			throw new IllegalArgumentException("代课教师不能是原任课教师");
 		}
-		if (teacherOnApprovedLeave(teacherId, date)) {
+		if (teacherIds.stream().anyMatch(id -> teacherOnApprovedLeave(id, date))) {
 			throw new IllegalStateException("目标教师在所选日期已批准请假");
 		}
 
@@ -652,9 +651,8 @@ public class ScheduleOccurrenceService {
 		if (unavailable) {
 			throw new IllegalStateException("目标教室在所选时段不可用");
 		}
-		boolean forbidden = teacherConstraints
-				.findBySemesterCodeAndTeacherId(source.getSemesterCode(), teacherId)
-				.stream()
+		boolean forbidden = teacherIds.stream()
+				.flatMap(id -> teacherConstraints.findBySemesterCodeAndTeacherId(source.getSemesterCode(), id).stream())
 				.filter(rule -> "FORBIDDEN".equals(rule.getConstraintType()))
 				.anyMatch(rule -> weekday == rule.getDayOfWeek()
 						&& overlaps(period, duration, rule.getPeriodNo(), 1));
@@ -664,15 +662,17 @@ public class ScheduleOccurrenceService {
 
 		Set<String> sourceStudents = studentIds(source.getOfferingId());
 		// 调课、补课和代课不能占用已发布考试的考场、监考教师或考生。
-		examReservations.assertDatedCourseAvailable(
-				source.getSemesterCode(),
-				sourceOffering.getCampusId(),
-				date,
-				period,
-				duration,
-				classroomId,
-				teacherId,
-				sourceStudents);
+		for (String teacherId : teacherIds) {
+			examReservations.assertDatedCourseAvailable(
+					source.getSemesterCode(),
+					sourceOffering.getCampusId(),
+					date,
+					period,
+					duration,
+					classroomId,
+					teacherId,
+					sourceStudents);
+		}
 		for (ScheduleOccurrenceView occupied : occurrences(source.getSemesterCode(), date)) {
 			if (occupied.entry().id().equals(source.getId())
 					&& date.equals(command.getSourceDate())) {
@@ -689,13 +689,12 @@ public class ScheduleOccurrenceService {
 			CourseOffering occupiedOffering = offerings
 					.findById(occupied.entry().offeringId())
 					.orElse(null);
-			String occupiedTeacher = occupied.substituteTeacherId() == null
-					? occupiedOffering == null ? null : occupiedOffering.getTeacherId()
-					: occupied.substituteTeacherId();
+			List<String> occupiedTeachers = occupiedOffering == null ? List.of()
+					: occupiedOffering.teachingTeacherIds(occupied.substituteTeacherId());
 			if (classroomId.equals(occupied.effectiveClassroomId())) {
 				throw new IllegalStateException("目标时段教室已被占用");
 			}
-			if (teacherId.equals(occupiedTeacher)) {
+			if (teacherIds.stream().anyMatch(occupiedTeachers::contains)) {
 				throw new IllegalStateException("目标时段教师已有课程");
 			}
 			Set<String> occupiedStudents = studentIds(occupied.entry().offeringId());

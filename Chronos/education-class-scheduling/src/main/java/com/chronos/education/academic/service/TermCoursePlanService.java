@@ -260,7 +260,9 @@ public class TermCoursePlanService {
 		int created = 0;
 		for (var plan : plans) {
 			var existing = jdbc.query("""
-					SELECT id, teacher_name, student_count FROM edu_course_offering
+					SELECT id, CASE WHEN co_teacher_name IS NULL THEN teacher_name
+					                  ELSE teacher_name || '、' || co_teacher_name END AS teacher_name,
+					       student_count FROM edu_course_offering
 					WHERE term_course_plan_id = ?
 					   OR (semester_code = ? AND administrative_class_id = ? AND course_code = ?)
 					ORDER BY CASE WHEN term_course_plan_id = ? THEN 0 ELSE 1 END, offering_code
@@ -279,17 +281,23 @@ public class TermCoursePlanService {
 			}
 			var members = students.findByAdministrativeClassId(plan.classId()).stream()
 					.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus())).toList();
-			var teachers = eligibleTeachers(term, plan);
+			var teachers = eligibleTeachers(term, plan, "TEACHER");
+			var assistants = eligibleTeachers(term, plan, "ASSISTANT");
 			var issues = new ArrayList<String>(2);
 			if (teachers.isEmpty()) issues.add("缺少任课教师");
 			if (teachers.size() > 1) issues.add("有多位任课教师，请明确课程任教关系");
 			if (members.isEmpty()) issues.add("行政班没有在籍学生");
 			var teacher = teachers.size() == 1 ? teachers.getFirst() : null;
+			var assistant = assistants.size() == 1 ? assistants.getFirst() : null;
+			if (assistants.size() > 1) issues.add("有多位助教，请指定一位协同教师");
+			if (teacher != null && assistant != null && teacher.id().equals(assistant.id())) {
+				issues.add("主讲教师和协同教师不能是同一人");
+			}
 			if (!issues.isEmpty()) {
 				result.add(candidate(plan, teacher, members.size(), String.join("；", issues), null));
 				continue;
 			}
-			String revision = UUID.nameUUIDFromBytes((plan.toString() + teacher
+			String revision = UUID.nameUUIDFromBytes((plan.toString() + teacher + assistant
 					+ members.stream().map(member -> member.getId()).sorted().toList()).getBytes(StandardCharsets.UTF_8)).toString();
 			if (!dryRun && !revision.equals(revisions.get(plan.id()))) {
 				throw new IllegalStateException("教学任务候选已变更，请重新预览");
@@ -305,6 +313,10 @@ public class TermCoursePlanService {
 				offering.setTeachingClassName(className.substring(0, Math.min(128, className.length())));
 				offering.setTeacherId(teacher.id());
 				offering.setTeacherName(teacher.name());
+				if (assistant != null) {
+					offering.setCoTeacherId(assistant.id());
+					offering.setCoTeacherName(assistant.name());
+				}
 				offering.setCampusId(plan.campusId());
 				offering.setAdministrativeClassId(plan.classId());
 				offering.setStudentCount(members.size());
@@ -316,7 +328,9 @@ public class TermCoursePlanService {
 				for (var member : members) academic.enrollFromAdministrativeClass(saved.getId(), member.getId());
 				created++;
 			}
-			result.add(candidate(plan, teacher, members.size(), dryRun ? "可生成" : "已生成", revision, offeringId));
+			Teacher display = assistant == null ? teacher
+					: new Teacher(teacher.id(), teacher.name() + "、" + assistant.name());
+			result.add(candidate(plan, display, members.size(), dryRun ? "可生成" : "已生成", revision, offeringId));
 		}
 		if (!dryRun && created != selected.size()) {
 			throw new IllegalStateException("部分候选已无法生成，请重新预览");
@@ -333,22 +347,23 @@ public class TermCoursePlanService {
 				count, plan.weeklyLessons(), status, revision, offeringId);
 	}
 
-	private List<Teacher> eligibleTeachers(AcademicTerm term, PlanRow plan) {
-		// 有明确课程关系时优先使用。仅按学科登记的关系可作为唯一人选，课程始终来自开课计划。
+	private List<Teacher> eligibleTeachers(AcademicTerm term, PlanRow plan, String role) {
+		// 主讲保留仅按学科登记的兼容逻辑。协同教师必须明确绑定这门课，避免被安排到同学科的其他课程。
 		return jdbc.query("""
 				WITH candidates AS (
 				    SELECT DISTINCT teacher.id, teacher.teacher_name, assignment.course_id IS NOT NULL AS specific
 				    FROM edu_teacher_teaching_assignment assignment
 				    JOIN edu_teacher_profile teacher ON teacher.id = assignment.teacher_id
 				    WHERE assignment.academic_term_id = ? AND assignment.administrative_class_id = ?
-				      AND assignment.subject_id = ? AND (assignment.course_id = ? OR assignment.course_id IS NULL)
-				      AND assignment.enabled AND assignment.assignment_role = 'TEACHER'
+				      AND assignment.subject_id = ?
+				      AND (assignment.course_id = ? OR (? AND assignment.course_id IS NULL))
+				      AND assignment.enabled AND assignment.assignment_role = ?
 				      AND teacher.employment_status = 'ACTIVE' AND teacher.enabled
 				)
 				SELECT DISTINCT id, teacher_name FROM candidates
 				WHERE specific OR NOT EXISTS (SELECT 1 FROM candidates WHERE specific)
 				""", (rs, index) -> new Teacher(rs.getString("id"), rs.getString("teacher_name")),
-				term.getId(), plan.classId(), plan.subjectId(), plan.courseId());
+				term.getId(), plan.classId(), plan.subjectId(), plan.courseId(), "TEACHER".equals(role), role);
 	}
 
 	private List<PlanRow> rows(AcademicTerm term, String keyword) {

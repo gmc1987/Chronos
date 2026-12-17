@@ -40,6 +40,7 @@ export const closeFacilitySafetyIncident = (id, note) => http.post(`/admin/facil
 
 export const myRepairOrders = params => http.get(`/portal/facility/repair-orders?${qs(params)}`)
 export const myRepairOrderDetail = id => http.get(`/portal/facility/repair-orders/${id}`)
+export const repairOrganizations = () => http.get('/portal/facility/repair-organizations')
 export const createRepairOrder = payload => http.post('/portal/facility/repair-orders', payload)
 export const closeRepairOrder = (id, payload) => http.post(`/portal/facility/repair-orders/${id}/close`, payload)
 export const cancelMyRepairOrder = (id, remark) => http.post(`/portal/facility/repair-orders/${id}/cancel`, { remark })

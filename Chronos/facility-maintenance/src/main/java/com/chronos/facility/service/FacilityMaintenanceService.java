@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IEmployeeRepository;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IRoleRepository;
@@ -85,6 +86,7 @@ public class FacilityMaintenanceService {
 	private final RepairOrderEventRepository events;
 	private final InventoryTransactionRepository inventoryTransactions;
 	private final IEmployeeRepository employees;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IOrganizationRepository organizations;
 	private final IAdminUserRepository users;
 	private final IRoleRepository roles;
@@ -114,6 +116,7 @@ public class FacilityMaintenanceService {
 			RepairOrderEventRepository events,
 			InventoryTransactionRepository inventoryTransactions,
 			IEmployeeRepository employees,
+			AccountOrganizationResolver accountOrganizations,
 			IOrganizationRepository organizations,
 			IAdminUserRepository users,
 			IRoleRepository roles,
@@ -129,12 +132,41 @@ public class FacilityMaintenanceService {
 		this.events = events;
 		this.inventoryTransactions = inventoryTransactions;
 		this.employees = employees;
+		this.accountOrganizations = accountOrganizations;
 		this.organizations = organizations;
 		this.users = users;
 		this.roles = roles;
 		this.files = files;
 		this.fileService = fileService;
 		this.audit = audit;
+	}
+
+	@Transactional(readOnly = true)
+	public List<OrganizationOption> repairOrganizations(String actor) {
+		return repairOrganizations(account(actor));
+	}
+
+	private List<OrganizationOption> repairOrganizations(AdminUser account) {
+		Set<String> ids = accountOrganizations.organizationIds(account);
+		return ids.isEmpty() ? List.of() : organizationOptions(ids);
+	}
+
+	private String resolveRepairOrganization(AdminUser account, String requestedOrganizationId) {
+		List<OrganizationOption> options = repairOrganizations(account);
+		if (options.isEmpty()) {
+			throw new IllegalArgumentException("当前账号没有有效的报修机构，请联系管理员核实账号归属和任职");
+		}
+		if (requestedOrganizationId != null && !requestedOrganizationId.isBlank()) {
+			String selected = requestedOrganizationId.trim();
+			if (options.stream().noneMatch(option -> option.id().equals(selected))) {
+				throw new AccessDeniedException("无权向该机构提交报修");
+			}
+			return selected;
+		}
+		if (options.size() != 1) {
+			throw new IllegalArgumentException("请先选择报修机构");
+		}
+		return options.getFirst().id();
 	}
 
 	@Transactional
@@ -146,6 +178,7 @@ public class FacilityMaintenanceService {
 		requireText(command.location(), "请填写故障位置");
 		require(command.reportFileIds() != null && !command.reportFileIds().isEmpty(), "请至少上传一张故障照片");
 		AdminUser account = account(actor);
+		String organizationId = resolveRepairOrganization(account, command.organizationId());
 		RepairOrder order = new RepairOrder();
 		order.setOrderNo(number("BX", orders.nextOrderSequence()));
 		order.setTitle(limit(command.title(), 200));
@@ -157,7 +190,7 @@ public class FacilityMaintenanceService {
 		order.setContactPhone(limit(or(command.contactPhone(), account.getPhone()), 32));
 		order.setReporterUsername(actor);
 		order.setReporterName(limit(or(account.getDisplayName(), actor), 100));
-		order.setOrganizationId(account.getOrganizationId());
+		order.setOrganizationId(organizationId);
 		order.setDispatchMode(normalize(command.dispatchMode(), Set.of("AUTO", "MANUAL"), "AUTO", "派单方式无效"));
 		order = orders.save(order);
 		fileService.bind(command.reportFileIds(), REPORT_FILE_TYPE, order.getId(), actor);

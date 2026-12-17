@@ -1,6 +1,7 @@
 package com.chronos.education.supervision.service;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.education.grade.service.DomainEventOutboxService;
 import com.chronos.education.scheduling.dao.CourseOfferingRepository;
@@ -62,6 +63,7 @@ public class SupervisionCenterService {
 	private TeacherAcademicProfileRepository teacherProfiles;
 	private IOrganizationRepository organizations;
 	private IAdminUserRepository accounts;
+	private AccountOrganizationResolver accountOrganizations;
 	private EducationUserBindingRepository bindings;
 	private CourseOfferingRepository offerings;
 	private SupervisionPatrolSchedule patrolSchedule;
@@ -78,9 +80,11 @@ public class SupervisionCenterService {
 
 	@Autowired
 	void configureAssignmentDirectory(IOrganizationRepository organizations, IAdminUserRepository accounts,
-			EducationUserBindingRepository bindings, CourseOfferingRepository offerings) {
+			EducationUserBindingRepository bindings, CourseOfferingRepository offerings,
+			AccountOrganizationResolver accountOrganizations) {
 		this.organizations = organizations;
 		this.accounts = accounts;
+		this.accountOrganizations = accountOrganizations;
 		this.bindings = bindings;
 		this.offerings = offerings;
 	}
@@ -371,7 +375,7 @@ public class SupervisionCenterService {
 				.map(binding -> binding.getUsername()).distinct().toList();
 		if (usernames.isEmpty()) return List.of();
 		return accounts.findByUsernameIn(usernames).stream()
-				.filter(account -> account.getOrganizationId() != null && schoolIds.contains(account.getOrganizationId()))
+				.filter(account -> accountOrganizations.belongsTo(account, schoolIds))
 				.filter(account -> hasDuty(account.getUsername(), "education:supervision:assignment:accept"))
 				.map(account -> new SupervisorOption(account.getUsername(),
 						account.getDisplayName() == null ? account.getUsername() : account.getDisplayName()))
@@ -415,8 +419,7 @@ public class SupervisionCenterService {
 
 	private void assertAssignableSupervisor(SupervisionPlan plan, String username, String teacherId) {
 		var account = accounts.findByUsername(username);
-		if (account == null || account.getOrganizationId() == null
-				|| !schoolOrganizations(plan.getSchoolId()).contains(account.getOrganizationId())) {
+		if (!accountOrganizations.belongsTo(account, schoolOrganizations(plan.getSchoolId()))) {
 			throw new AccessDeniedException("请选择督导计划所属学校的账号");
 		}
 		var supervisor = identities.teacherIds(username);
@@ -668,7 +671,7 @@ public class SupervisionCenterService {
 		var candidates = bindings.findByProfileTypeAndProfileIdInAndStatus("TEACHER", List.of(record.getTeacherId()), "ACTIVE")
 				.stream().map(binding -> binding.getUsername()).distinct().toList();
 		var eligible = accounts.findByUsernameIn(candidates).stream()
-				.filter(account -> account.getOrganizationId() != null && schoolIds.contains(account.getOrganizationId()))
+				.filter(account -> accountOrganizations.belongsTo(account, schoolIds))
 				.filter(account -> hasDuty(account.getUsername(), "education:supervision:rectification:create"))
 				.map(account -> account.getUsername()).toList();
 		if (eligible.size() != 1) {

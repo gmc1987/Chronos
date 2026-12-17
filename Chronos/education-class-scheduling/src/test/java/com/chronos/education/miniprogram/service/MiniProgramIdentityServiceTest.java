@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IExternalIdentityRepository;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IRoleRepository;
@@ -55,6 +56,7 @@ class MiniProgramIdentityServiceTest {
 	@Mock private IOrganizationRepository organizations;
 	@Mock private IExternalIdentityRepository externalIdentities;
 	@Mock private IAdminUserRepository users;
+	@Mock private AccountOrganizationResolver accountOrganizations;
 	@Mock private IRoleRepository roles;
 	@Mock private EducationUserBindingRepository profileBindings;
 	@Mock private StudentProfileRepository students;
@@ -132,6 +134,7 @@ class MiniProgramIdentityServiceTest {
 		when(profileBindings.findByProfileTypeAndProfileIdAndStatus("STUDENT", "student-1", "ACTIVE"))
 				.thenReturn(Optional.of(binding));
 		when(users.findByUsername("student.demo")).thenReturn(account);
+		when(accountOrganizations.organizationIds(account)).thenReturn(java.util.Set.of("school-1"));
 		when(externalIdentities.findBySourceIdAndExternalSubject("WXMP:wx-test", "openid-student"))
 				.thenReturn(Optional.empty());
 		when(externalIdentities.findBySourceIdAndUserIdAndStatus("WXMP:wx-test", "user-1", "ACTIVE"))

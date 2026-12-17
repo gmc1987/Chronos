@@ -7,6 +7,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.chronos.security.AccountOrganizationResolver;
+import com.chronos.Idao.IEmployeeAssignmentRepository;
+import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.education.scheduling.model.OfficeApprovalRequest;
 import com.chronos.Idao.IAdminUserRepository;
 import com.chronos.Idao.IEmployeeRepository;
@@ -63,6 +66,8 @@ class CollaborationOfficeServiceTest {
 				mock(OfficialDocumentRepository.class),
 				mock(CollaborationFileShareRepository.class),
 				accounts,
+				new AccountOrganizationResolver(accounts, mock(IEmployeeAssignmentRepository.class),
+						mock(IOrganizationRepository.class)),
 				employees,
 				workflow,
 				mock(ManagedFileService.class));

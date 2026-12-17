@@ -181,11 +181,11 @@ public class CollaborationOfficeController {
 
 	@GetMapping("/departments")
 	public ResultData<?> departments(Principal principal) {
-		var account = accounts.findByUsername(principal.getName());
-		if (account == null || account.getOrganizationId() == null) {
+		String schoolId = collaboration.officeSchool(principal.getName());
+		if (schoolId == null) {
 			return ok(List.of());
 		}
-		return ok(units.findByOrgIdAndStatusOrderBySortOrderAsc(account.getOrganizationId(), 1).stream()
+		return ok(units.findByOrgIdAndStatusOrderBySortOrderAsc(schoolId, 1).stream()
 				.map(value -> new DepartmentView(value.getId(), value.getOrganizationUnitName()))
 				.toList());
 	}

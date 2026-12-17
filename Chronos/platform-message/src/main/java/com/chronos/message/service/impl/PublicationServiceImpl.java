@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.security.DirectoryDataScopeGuard;
 import com.chronos.Idao.IEmployeeAssignmentRepository;
@@ -79,6 +80,7 @@ public class PublicationServiceImpl implements IPublicationService {
 	private final IPublicationVersionRepository versions;
 	private final IPublicationDeliveryRepository deliveries;
 	private final IAdminUserRepository users;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IEmployeeAssignmentRepository assignments;
 	private final IOrganizationUnitRepository units;
 	private final IDataScopeService dataScopes;
@@ -102,6 +104,7 @@ public class PublicationServiceImpl implements IPublicationService {
 			IPublicationVersionRepository versions,
 			IPublicationDeliveryRepository deliveries,
 			IAdminUserRepository users,
+			AccountOrganizationResolver accountOrganizations,
 			IEmployeeAssignmentRepository assignments,
 			IOrganizationUnitRepository units,
 			IDataScopeService dataScopes,
@@ -122,6 +125,7 @@ public class PublicationServiceImpl implements IPublicationService {
 		this.versions = versions;
 		this.deliveries = deliveries;
 		this.users = users;
+		this.accountOrganizations = accountOrganizations;
 		this.assignments = assignments;
 		this.units = units;
 		this.dataScopes = dataScopes;
@@ -185,16 +189,16 @@ public class PublicationServiceImpl implements IPublicationService {
 		String organizationId = command.ownerOrganizationId();
 		if (hasText(organizationId)) {
 			organizationId = organizationId.trim();
-			var actor = new UsernamePasswordAuthenticationToken(username, "", List.of());
-			organizationScope.requireOrganization(actor, organizationId);
-			if (organizations.findById(organizationId).filter(org -> Integer.valueOf(1).equals(org.getStatus())).isEmpty()) {
-				throw new IllegalArgumentException("通知公告所属机构不存在或已停用");
-			}
 		} else {
-			organizationId = creator.getOrganizationId();
+			organizationId = accountOrganizations.uniqueOrganizationId(creator);
 		}
 		if (!hasText(organizationId)) {
 			throw new IllegalArgumentException("请选择通知公告所属机构");
+		}
+		var actor = new UsernamePasswordAuthenticationToken(username, "", List.of());
+		organizationScope.requireOrganization(actor, organizationId);
+		if (organizations.findById(organizationId).filter(org -> Integer.valueOf(1).equals(org.getStatus())).isEmpty()) {
+			throw new IllegalArgumentException("通知公告所属机构不存在或已停用");
 		}
 		value.setOwnerOrganizationId(organizationId);
 		value.setStatus("DRAFT");
@@ -801,7 +805,7 @@ public class PublicationServiceImpl implements IPublicationService {
 			return subjectId.equals(user.getUsername()) || subjectId.equals(user.getId());
 		}
 		if ("ORGANIZATION".equals(type)) {
-			return subjectId.equals(user.getOrganizationId());
+			return accountOrganizations.organizationIds(user).contains(subjectId);
 		}
 		if ("ROLE".equals(type)) {
 			return user.getRoles().stream()

@@ -2,12 +2,7 @@ package com.gmc1987.chronos.mobile.feature.assetintake;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.ImageDecoder;
-import android.graphics.Matrix;
-import android.media.ExifInterface;
 import android.net.Uri;
-import android.os.Build;
 import android.text.InputType;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -23,10 +18,10 @@ import com.gmc1987.chronos.mobile.MainActivity;
 import com.gmc1987.chronos.mobile.core.common.AsyncRunner;
 import com.gmc1987.chronos.mobile.core.common.ScreenHost;
 import com.gmc1987.chronos.mobile.core.common.UiKit;
+import com.gmc1987.chronos.mobile.core.common.PhotoImages;
 import com.gmc1987.chronos.mobile.core.common.ErrorMessages;
 import com.gmc1987.chronos.mobile.core.network.HttpClient;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.ArrayList;
@@ -173,7 +168,7 @@ public final class AssetIntakeScreen {
         camera.setOnClickListener(button -> activity.withCameraPermission(() -> activity.documentPicker()
                 .takePhoto(activity, file -> async.run(() -> {
                     try {
-                        return image(Uri.fromFile(file));
+                        return PhotoImages.decode(activity.getContentResolver(), Uri.fromFile(file));
                     } finally {
                         file.delete();
                     }
@@ -181,7 +176,7 @@ public final class AssetIntakeScreen {
         photoActions.addView(camera, new LinearLayout.LayoutParams(0, -1, 1));
         Button album = ui.textAction("从相册选择");
         album.setOnClickListener(button -> activity.documentPicker().openImage(activity, uri ->
-                async.run(() -> image(uri), image -> applyPhoto(image, preview, serialNumber, brand, modelName, specification, ocrHint), this::showError)));
+                async.run(() -> PhotoImages.decode(activity.getContentResolver(), uri), image -> applyPhoto(image, preview, serialNumber, brand, modelName, specification, ocrHint), this::showError)));
         photoActions.addView(album, new LinearLayout.LayoutParams(0, -1, 1));
         Button recognize = ui.textAction("识别照片中的铭牌");
         recognize.setOnClickListener(button -> {
@@ -248,59 +243,6 @@ public final class AssetIntakeScreen {
                     adapt(category, "选择资产类型", data.categories);
                     adapt(source, "选择资产来源", data.sources);
                 }, this::showError);
-    }
-
-    private Bitmap image(Uri uri) throws Exception {
-        if (Build.VERSION.SDK_INT >= 28) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(activity.getContentResolver(), uri),
-                    (decoder, info, source) -> {
-                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                        int width = info.getSize().getWidth();
-                        int height = info.getSize().getHeight();
-                        float scale = 2600f / Math.max(width, height);
-                        if (scale < 1) {
-                            decoder.setTargetSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
-                        }
-                    });
-        }
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
-            BitmapFactory.decodeStream(stream, null, bounds);
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = 1;
-        while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2600) options.inSampleSize *= 2;
-        Bitmap image;
-        try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
-            image = BitmapFactory.decodeStream(stream, null, options);
-            if (image == null) throw new IllegalArgumentException("无法读取照片");
-        }
-        try (InputStream stream = activity.getContentResolver().openInputStream(uri)) {
-            ExifInterface exif = new ExifInterface(stream);
-            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-            Matrix transform = new Matrix();
-            switch (orientation) {
-                case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: transform.setScale(-1, 1); break;
-                case ExifInterface.ORIENTATION_FLIP_VERTICAL: transform.setScale(1, -1); break;
-                case ExifInterface.ORIENTATION_ROTATE_90: transform.setRotate(90); break;
-                case ExifInterface.ORIENTATION_ROTATE_180: transform.setRotate(180); break;
-                case ExifInterface.ORIENTATION_ROTATE_270: transform.setRotate(270); break;
-                case ExifInterface.ORIENTATION_TRANSPOSE:
-                    transform.setScale(-1, 1);
-                    transform.postRotate(270);
-                    break;
-                case ExifInterface.ORIENTATION_TRANSVERSE:
-                    transform.setScale(-1, 1);
-                    transform.postRotate(90);
-                    break;
-                default: break;
-            }
-            return transform.isIdentity() ? image
-                    : Bitmap.createBitmap(image, 0, 0, image.getWidth(), image.getHeight(), transform, true);
-        } catch (java.io.IOException unsupportedExif) {
-            return image;
-        }
     }
 
     private void applyPhoto(Bitmap image, ImageView preview, EditText serialNumber, EditText brand,

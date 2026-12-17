@@ -47,7 +47,7 @@ public class SchedulePublicationNotificationService {
 
 		List<CourseOffering> affectedOfferings = offerings.findAllById(offeringIds);
 		Set<String> teacherIds = affectedOfferings.stream()
-				.map(CourseOffering::getTeacherId)
+				.flatMap(offering -> offering.teachingTeacherIds().stream())
 				.filter(this::hasText)
 				.collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
 		Set<String> studentIds = members.findByOfferingIdInAndEnrollmentStatus(

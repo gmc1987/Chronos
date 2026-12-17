@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class OperationAgentDeliveryLicenseTest {
 	private final CustomerLicense license = mock(CustomerLicense.class);
-	private final DeliveryBoundary boundary = new DeliveryBoundary(license, null, null, null);
+	private final DeliveryBoundary boundary = new DeliveryBoundary(license, null, null, null, null);
 
 	@Test
 	void agentAloneAllowsAcademicSetupButRequiresBusinessProductsForOtherTools() {

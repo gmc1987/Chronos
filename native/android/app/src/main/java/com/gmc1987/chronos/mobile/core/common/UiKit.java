@@ -60,6 +60,42 @@ public final class UiKit {
         return page;
     }
 
+    /** A fixed navigation bar with a scrollable content area for native detail screens. */
+    public LinearLayout navigationScreen(String title, Runnable back, Button trailing, LinearLayout content) {
+        LinearLayout screen = vertical();
+        screen.setBackgroundColor(BACKGROUND);
+        LinearLayout bar = horizontal();
+        bar.setPadding(dp(8), 0, dp(8), 0);
+        bar.setBackgroundColor(SURFACE);
+        Button backButton = textAction("‹ 返回");
+        backButton.setOnClickListener(view -> back.run());
+        int actionWidth = dp(80);
+        bar.addView(backButton, new LinearLayout.LayoutParams(actionWidth, dp(48)));
+        TextView heading = label(title, 18, TEXT, true);
+        heading.setGravity(Gravity.CENTER);
+        bar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(trailing == null ? new View(context) : trailing,
+                new LinearLayout.LayoutParams(actionWidth, dp(48)));
+        screen.addView(bar, new LinearLayout.LayoutParams(-1, dp(52)));
+        content.setPadding(dp(16), dp(10), dp(16), dp(24));
+        screen.addView(scroll(content), new LinearLayout.LayoutParams(-1, 0, 1));
+        return screen;
+    }
+
+    public void showNavigationScreen(ScreenHost host, String title, Runnable back, Button trailing, LinearLayout content) {
+        host.setBackAction(back);
+        host.show(navigationScreen(title, back, trailing, content));
+    }
+
+    public LinearLayout insetGroup() {
+        LinearLayout group = card();
+        group.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        group.setBackground(surface(12, SURFACE, BORDER, 1));
+        group.setElevation(0);
+        group.setPadding(dp(12), dp(8), dp(12), dp(8));
+        return group;
+    }
+
     public LinearLayout card() {
         LinearLayout card = vertical();
         card.setPadding(dp(16), dp(16), dp(16), dp(16));

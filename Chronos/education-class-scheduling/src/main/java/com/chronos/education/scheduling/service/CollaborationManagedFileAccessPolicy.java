@@ -1,6 +1,7 @@
 package com.chronos.education.scheduling.service;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IEmployeeAssignmentRepository;
 import com.chronos.education.scheduling.repository.CollaborationFileShareRepository;
 import com.chronos.education.scheduling.repository.OfficeApprovalRequestRepository;
@@ -22,6 +23,7 @@ public class CollaborationManagedFileAccessPolicy implements ManagedFileAccessPo
 	private final OfficialDocumentRepository documents;
 	private final OfficeApprovalRequestRepository requests;
 	private final IAdminUserRepository accounts;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IEmployeeAssignmentRepository assignments;
 	@Value("${chronos.delivery.mode:standard}")
 	private String deliveryMode;
@@ -37,11 +39,13 @@ public class CollaborationManagedFileAccessPolicy implements ManagedFileAccessPo
 			OfficialDocumentRepository documents,
 			OfficeApprovalRequestRepository requests,
 			IAdminUserRepository accounts,
+			AccountOrganizationResolver accountOrganizations,
 			IEmployeeAssignmentRepository assignments) {
 		this.shares = shares;
 		this.documents = documents;
 		this.requests = requests;
 		this.accounts = accounts;
+		this.accountOrganizations = accountOrganizations;
 		this.assignments = assignments;
 	}
 
@@ -51,7 +55,7 @@ public class CollaborationManagedFileAccessPolicy implements ManagedFileAccessPo
 			if ("customer".equals(deliveryMode)) {
 				var account = accounts.findByUsername(username);
 				return account != null && shares.findById(businessId)
-						.map(value -> CollaborationShareAudience.canReadInCustomerDeployment(value, username, account.getOrganizationId()))
+						.map(value -> CollaborationShareAudience.canReadInCustomerDeployment(value, username, accountOrganizations.uniqueOrganizationId(account)))
 						.orElse(false);
 			}
 			String organizationId = organizationId(username);
@@ -106,10 +110,8 @@ public class CollaborationManagedFileAccessPolicy implements ManagedFileAccessPo
 	}
 
 	private boolean sameSchool(String username, String owner) {
-		var viewer = accounts.findByUsername(username);
-		var drafter = accounts.findByUsername(owner);
-		return viewer != null && drafter != null && viewer.getOrganizationId() != null
-				&& viewer.getOrganizationId().equals(drafter.getOrganizationId());
+		String viewerSchool = accountOrganizations.uniqueOrganizationId(username);
+		return viewerSchool != null && viewerSchool.equals(accountOrganizations.uniqueOrganizationId(owner));
 	}
 
 	private String organizationId(String username) {

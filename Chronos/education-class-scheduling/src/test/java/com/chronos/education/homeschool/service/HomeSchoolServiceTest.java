@@ -33,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import com.chronos.service.iService.IAuditLogService;
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.model.pojo.AdminUser;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,6 +50,7 @@ class HomeSchoolServiceTest {
 	@Mock DomainEventOutboxService domainEvents;
 	@Mock GradeCenterService gradeCenter;
 	@Mock IAdminUserRepository accounts;
+	@Mock AccountOrganizationResolver accountOrganizations;
 	@InjectMocks HomeSchoolService service;
 
 	@Test

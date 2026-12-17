@@ -240,9 +240,9 @@ public class ScheduleQualityAnalysisService {
 						addUniqueRisk(result, reported, "ROOM_CONFLICT", left.getId(), right.getId(),
 								"教室在" + slot + "存在重复占用");
 					}
-					if (leftOffering.getTeacherId().equals(rightOffering.getTeacherId())) {
+					if (leftOffering.teachingTeacherIds().stream().anyMatch(rightOffering::includesTeacher)) {
 						addUniqueRisk(result, reported, "TEACHER_CONFLICT", left.getId(), right.getId(),
-								leftOffering.getTeacherName() + "在" + slot + "存在重复授课");
+								"共同授课教师在" + slot + "存在重复授课");
 					}
 					Set<String> sharedStudents = new HashSet<>(
 							studentsByOffering.getOrDefault(left.getOfferingId(), Set.of()));
@@ -313,7 +313,10 @@ public class ScheduleQualityAnalysisService {
 			SchedulePolicy policy) {
 		Map<String, List<ScheduleEntry>> byTeacher = schedule.stream()
 				.filter(entry -> offeringById.containsKey(entry.getOfferingId()))
-				.collect(Collectors.groupingBy(entry -> offeringById.get(entry.getOfferingId()).getTeacherId()));
+				.flatMap(entry -> offeringById.get(entry.getOfferingId()).teachingTeacherIds().stream()
+						.map(id -> Map.entry(id, entry)))
+				.collect(Collectors.groupingBy(Map.Entry::getKey,
+						Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
 		return byTeacher.entrySet().stream().map(item -> {
 			TeacherAcademicProfile teacher = teacherById.get(item.getKey());
 			int weekly = item.getValue().stream().mapToInt(this::duration).sum();

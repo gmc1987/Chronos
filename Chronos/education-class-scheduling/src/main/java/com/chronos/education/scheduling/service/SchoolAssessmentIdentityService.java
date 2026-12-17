@@ -1,6 +1,7 @@
 package com.chronos.education.scheduling.service;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IEmployeeRepository;
 import com.chronos.education.scheduling.dao.EducationUserBindingRepository;
 import com.chronos.education.scheduling.model.EducationUserBinding;
@@ -25,6 +26,7 @@ public class SchoolAssessmentIdentityService {
 	private final TeacherAcademicProfileRepository teachers;
 	private final StudentProfileRepository students;
 	private final IAdminUserRepository users;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final EducationUserBindingRepository bindings;
 	private final EducationResourceTransactionLock locks;
 	private final IAuditLogService audit;
@@ -61,7 +63,7 @@ public class SchoolAssessmentIdentityService {
 		var campuses = campuses(schoolId, actor);
 		String username = required(command.username(), "账号", 100);
 		var account = users.findByUsername(username);
-		if (account == null || !schoolId.equals(account.getOrganizationId()) || !Integer.valueOf(1).equals(account.getStatus())) {
+		if (account == null || !accountOrganizations.organizationIds(account).contains(schoolId) || !Integer.valueOf(1).equals(account.getStatus())) {
 			throw new IllegalArgumentException("请选择本校已启用的账号");
 		}
 		String code = required(command.code(), "人员编号", 64);

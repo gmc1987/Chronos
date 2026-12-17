@@ -10,6 +10,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.chronos.security.AccountOrganizationResolver;
+import com.chronos.Idao.IEmployeeAssignmentRepository;
+import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.Idao.IAdminUserRepository;
 import com.chronos.Idao.IRoleRepository;
 import com.chronos.Idao.form.IFormDefinitionRepository;
@@ -37,7 +40,8 @@ class OperationAgentExtendedBusinessToolsTest {
 	private final ExamCenterService exams = mock(ExamCenterService.class);
 	private final GradeCenterService grades = mock(GradeCenterService.class);
 	private final OperationAgentExtendedBusinessTools tools = new OperationAgentExtendedBusinessTools(
-			users, mock(IRoleRepository.class), userService, roleService, assignments,
+			users, new AccountOrganizationResolver(users, mock(IEmployeeAssignmentRepository.class),
+					mock(IOrganizationRepository.class)), mock(IRoleRepository.class), userService, roleService, assignments,
 			mock(IFormDefinitionRepository.class), forms, mock(WorkflowService.class),
 			grades, mock(GradeProductionService.class), exams,
 			new ObjectMapper(), mock(DirectoryDataScopeGuard.class));

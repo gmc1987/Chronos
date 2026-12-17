@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ClassSchedulingServiceTest {
 	private CourseOfferingRepository offerings;
@@ -45,7 +47,8 @@ class ClassSchedulingServiceTest {
 				mock(StudentProfileRepository.class),
 				mock(AcademicCalendarService.class),
 				mock(ExamResourceReservationService.class),
-				mock(EducationResourceTransactionLock.class));
+				mock(EducationResourceTransactionLock.class),
+				mock(SchedulePlanVersionService.class));
 	}
 
 	@Test
@@ -73,8 +76,9 @@ class ClassSchedulingServiceTest {
 				.containsExactly("offering-a");
 	}
 
-	@Test
-	void rejectsOverlappingClassesWithSharedStudent() {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void rejectsOverlappingClassesWithSharedStudentOrCoTeacher(boolean sharedCoTeacher) {
 		CourseOffering target = new CourseOffering();
 		target.setId("combined-offering");
 		target.setTeacherId("teacher-a");
@@ -82,10 +86,14 @@ class ClassSchedulingServiceTest {
 		CourseOffering occupied = new CourseOffering();
 		occupied.setId("other-offering");
 		occupied.setTeacherId("teacher-b");
+		if (sharedCoTeacher) {
+			target.setCoTeacherId(occupied.getTeacherId());
+		}
 		Classroom room = new Classroom();
 		room.setId("room-a");
 		room.setCapacity(50);
 		room.setEnabled(true);
+		room.setSchedulingEnabled(true);
 		ScheduleEntry existing = new ScheduleEntry();
 		existing.setOfferingId(occupied.getId());
 		existing.setClassroomId("room-b");
@@ -108,7 +116,7 @@ class ClassSchedulingServiceTest {
 				1, 1, 1, "ALL", 1, 20, false, null);
 		assertThatThrownBy(() -> service.saveEntry(null, command))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("学生在相同时间已有课程");
+				.hasMessageContaining(sharedCoTeacher ? "教师在相同时间已有课程" : "学生在相同时间已有课程");
 	}
 
 	private TeachingClassMember member(String offeringId, String studentId) {

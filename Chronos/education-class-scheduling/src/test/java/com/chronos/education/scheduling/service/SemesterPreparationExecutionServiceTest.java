@@ -78,6 +78,7 @@ class SemesterPreparationExecutionServiceTest {
 		student.setEnrollmentStatus("ACTIVE");
 		when(students.findByAdministrativeClassId("class")).thenReturn(List.of(student));
 		var teacher = new TeacherAcademicProfile();
+		teacher.setId("teacher");
 		teacher.setTeacherName("张老师");
 		when(teachers.findById("teacher")).thenReturn(Optional.of(teacher));
 		when(courses.findAll()).thenReturn(List.of(course("MATH01", "高等数学 A"), course("MATH02", "线性代数")));
@@ -87,6 +88,27 @@ class SemesterPreparationExecutionServiceTest {
 		var result = service.generateOfferings("2026-2027-1", 100, true, "school");
 		assertThat(result).containsEntry("ambiguousCourse", 0).containsEntry("creatable", 1);
 		assertThat(result.get("proposals").toString()).contains("高等数学 A").doesNotContain("线性代数");
+
+		var assistant = new TeacherAcademicProfile();
+		assistant.setId("assistant");
+		assistant.setTeacherName("李老师");
+		assistant.setEmploymentStatus("ACTIVE");
+		assistant.setEnabled(true);
+		when(teachers.findById("assistant")).thenReturn(Optional.of(assistant));
+		var assistantAssignment = new TeacherTeachingAssignment();
+		assistantAssignment.setId("assistant-assignment");
+		assistantAssignment.setAcademicTermId("term");
+		assistantAssignment.setSubjectId("math");
+		assistantAssignment.setAdministrativeClassId("class");
+		assistantAssignment.setTeacherId("assistant");
+		assistantAssignment.setCourseId("MATH01");
+		assistantAssignment.setAssignmentRole("ASSISTANT");
+		when(assignments.findAllByOrderByCreateTimeDesc()).thenReturn(List.of(assistantAssignment, assignment));
+
+		var coTeaching = service.generateOfferings("2026-2027-1", 100, true, "school");
+		assertThat(coTeaching).containsEntry("creatable", 1);
+		assertThat(coTeaching.get("proposals").toString()).contains("张老师、李老师");
+
 	}
 
 	private CourseCatalog course(String code, String name) {

@@ -1,5 +1,7 @@
 package com.chronos.education.scheduling.model;
 
+import java.util.List;
+
 import com.chronos.model.pojo.BaseEntity;
 
 import jakarta.persistence.Column;
@@ -55,6 +57,35 @@ public class CourseOffering extends BaseEntity {
 
 	@Column(name = "teacher_name", length = 128, nullable = false)
 	private String teacherName;
+
+	@Column(name = "co_teacher_id", length = 64)
+	private String coTeacherId;
+
+	@Column(name = "co_teacher_name", length = 128)
+	private String coTeacherName;
+
+	public List<String> teachingTeacherIds() {
+		return teachingTeacherIds(null);
+	}
+
+	/** A dated substitute takes over the lead teacher's slot, while the co-teacher remains. */
+	public List<String> teachingTeacherIds(String substituteTeacherId) {
+		String lead = substituteTeacherId == null ? teacherId : substituteTeacherId;
+		boolean hasLead = lead != null && !lead.isBlank();
+		if (coTeacherId == null || coTeacherId.isBlank() || coTeacherId.equals(lead)) {
+			return hasLead ? List.of(lead) : List.of();
+		}
+		return hasLead ? List.of(lead, coTeacherId) : List.of(coTeacherId);
+	}
+
+	public boolean includesTeacher(String id) {
+		return id != null && (id.equals(teacherId) || id.equals(coTeacherId));
+	}
+
+	public String displayTeacherNames() {
+		return coTeacherName == null || coTeacherName.isBlank()
+				? teacherName : teacherName + "、" + coTeacherName;
+	}
 
 	@Column(name = "student_count", nullable = false)
 	private Integer studentCount = 0;

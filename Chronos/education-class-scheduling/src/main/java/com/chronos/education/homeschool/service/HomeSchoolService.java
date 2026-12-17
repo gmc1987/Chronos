@@ -22,6 +22,7 @@ import com.chronos.education.grade.service.DomainEventOutboxService;
 import com.chronos.education.grade.service.GradeCenterService;
 import com.chronos.education.grade.model.CourseGrade;
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.model.pojo.AdminUser;
 import com.chronos.service.iService.IAuditLogService;
 
@@ -39,6 +40,7 @@ public class HomeSchoolService {
 	private final DomainEventOutboxService domainEvents;
 	private final GradeCenterService gradeCenter;
 	private final IAdminUserRepository accounts;
+	private final AccountOrganizationResolver accountOrganizations;
 
 	@Autowired
 	public HomeSchoolService(EducationUserBindingRepository bindings, HomeNoticeRepository notices,
@@ -46,12 +48,13 @@ public class HomeSchoolService {
 			StudentProfileRepository students, StudentGuardianRepository guardians,
 			AdministrativeClassRepository classes, EducationDataScopeService scopeService,
 			IAuditLogService audit, DomainEventOutboxService domainEvents, GradeCenterService gradeCenter,
-			IAdminUserRepository accounts) {
+			IAdminUserRepository accounts, AccountOrganizationResolver accountOrganizations) {
 		this.bindings = bindings; this.notices = notices; this.targets = targets; this.parents = parents;
 		this.students = students; this.guardians = guardians; this.classes = classes;
 		this.scopeService = scopeService; this.audit = audit; this.domainEvents = domainEvents;
 		this.gradeCenter = gradeCenter;
 		this.accounts = accounts;
+		this.accountOrganizations = accountOrganizations;
 	}
 
 	public List<ParentBindingResponse> listBindings(String username) {
@@ -83,10 +86,10 @@ public class HomeSchoolService {
 				|| Boolean.TRUE.equals(account.getAccountLocked())) {
 			throw new IllegalArgumentException("门户登录账号不存在或不可用");
 		}
-		if (parent.getSchoolId() != null && !parent.getSchoolId().equals(account.getOrganizationId())
-				&& (account.getOrganizationId() == null || !scopeService
-						.scheduleOrganizationCampuses(scopeService.resolve(operator), parent.getSchoolId())
-						.contains(account.getOrganizationId()))) {
+		var affiliations = accountOrganizations.organizationIds(account);
+		if (parent.getSchoolId() != null && !affiliations.contains(parent.getSchoolId())
+				&& (affiliations.isEmpty() || java.util.Collections.disjoint(affiliations, scopeService
+						.scheduleOrganizationCampuses(scopeService.resolve(operator), parent.getSchoolId())))) {
 			throw new AccessDeniedException("只能绑定本校家长的登录账号");
 		}
 		EducationUserBinding accountBinding = bindings.findByUsername(account.getUsername()).orElse(null);

@@ -29,13 +29,14 @@ import org.junit.jupiter.api.Test;
 
 class WorkflowSecurityServiceFilePermissionTest {
 	private IWorkflowNodeRepository nodes;
+	private IWorkflowTaskRepository tasks;
 	private WorkflowSecurityService security;
 
 	@BeforeEach
 	void setUp() {
 		IWorkflowDefinitionRepository definitions = mock(IWorkflowDefinitionRepository.class);
 		IWorkflowInstanceRepository instances = mock(IWorkflowInstanceRepository.class);
-		IWorkflowTaskRepository tasks = mock(IWorkflowTaskRepository.class);
+		tasks = mock(IWorkflowTaskRepository.class);
 		IFormInstanceRepository formInstances = mock(IFormInstanceRepository.class);
 		FormService forms = mock(FormService.class);
 		nodes = mock(IWorkflowNodeRepository.class);
@@ -44,8 +45,11 @@ class WorkflowSecurityServiceFilePermissionTest {
 		instance.setId("instance-1");
 		instance.setDefinitionId("definition-1");
 		instance.setCurrentNodeKey("approval");
+		instance.setInitiator("requester");
+		instance.setBusinessKey("asset-request-1");
 		WorkflowDefinition definition = new WorkflowDefinition();
 		definition.setId("definition-1");
+		definition.setFlowCode("FACILITY_ASSET_ACQUIRE");
 		definition.setMainFormId("form-1");
 		WorkflowTask task = new WorkflowTask();
 		task.setStatus("PENDING");
@@ -81,6 +85,34 @@ class WorkflowSecurityServiceFilePermissionTest {
 				mock(WorkflowAssigneeResolver.class),
 				formInstances,
 				forms);
+	}
+
+	@Test
+	void eligibleUnclaimedCandidateCanReadButCannotEditTheForm() {
+		when(tasks.existsClaimableTaskForUser("instance-1", "reviewer")).thenReturn(true);
+
+		assertThat(security.canViewInstance("reviewer", "instance-1")).isTrue();
+		assertThat(security.canEditCurrentTask("reviewer", "instance-1")).isFalse();
+		assertThat(security.canViewInstance("unrelated", "instance-1")).isFalse();
+	}
+
+	@Test
+	void candidateCannotViewWhenCurrentAssetBusinessScopeDeniesAccess() {
+		WorkflowTaskAccessGuard guard = mock(WorkflowTaskAccessGuard.class);
+		when(guard.supports("FACILITY_ASSET_ACQUIRE")).thenReturn(true);
+		when(guard.canView("asset-request-1", "reviewer")).thenReturn(true);
+		when(tasks.existsClaimableTaskForUser("instance-1", "reviewer")).thenReturn(true);
+		security.setTaskGuards(List.of(guard));
+
+		assertThat(security.canViewInstance("reviewer", "instance-1")).isFalse();
+	}
+
+	@Test
+	void candidateCannotViewAnUnlicensedWorkflow() {
+		when(tasks.existsClaimableTaskForUser("instance-1", "reviewer")).thenReturn(true);
+		security.setProductAccess(flowCode -> false);
+
+		assertThat(security.canViewInstance("reviewer", "instance-1")).isFalse();
 	}
 
 	@Test

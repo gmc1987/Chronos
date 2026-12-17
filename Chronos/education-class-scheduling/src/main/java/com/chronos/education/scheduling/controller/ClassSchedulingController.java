@@ -110,7 +110,7 @@ public class ClassSchedulingController {
 				.filter(Classroom::allowsScheduling).toList();
 		if (campusIds != null) {
 			offerings = offerings.stream().filter(item -> campusIds.contains(item.getCampusId())).toList();
-			var teacherIds = offerings.stream().map(CourseOffering::getTeacherId).collect(java.util.stream.Collectors.toSet());
+			var teacherIds = offerings.stream().flatMap(offering -> offering.teachingTeacherIds().stream()).collect(java.util.stream.Collectors.toSet());
 			teachers = teachers.stream().filter(item -> teacherIds.contains(item.getId())).toList();
 			classes = classes.stream().filter(item -> campusIds.contains(item.getCampusId())).toList();
 			classrooms = classrooms.stream().filter(item -> campusIds.contains(item.getCampusId())).toList();
@@ -421,6 +421,7 @@ public class ClassSchedulingController {
 		dataScopes.assertOfferingAccess(
 				dataScopes.resolve(authentication.getName()),
 				command);
+		validateCoTeacher(authentication, command);
 		return ok(service.saveOffering(null, command));
 	}
 
@@ -433,6 +434,7 @@ public class ClassSchedulingController {
 		var scope = dataScopes.resolve(authentication.getName());
 		dataScopes.assertOfferingAccess(scope, id);
 		dataScopes.assertOfferingAccess(scope, command);
+		validateCoTeacher(authentication, command);
 		return ok(service.saveOffering(id, command));
 	}
 
@@ -652,6 +654,13 @@ public class ClassSchedulingController {
 		requireConstraintClassroom(authentication, current.getSemesterCode(), current.getClassroomId());
 		service.deleteUnavailableSlot(id);
 		return ok(null);
+	}
+
+	private void validateCoTeacher(Authentication authentication, CourseOffering command) {
+		if (command.getCoTeacherId() == null || command.getCoTeacherId().isBlank()) return;
+		String teacherId = command.getCoTeacherId().trim();
+		requireConstraintTeacher(authentication, command.getSemesterCode(), teacherId);
+		command.setCoTeacherName(dataScopes.activeTeacherName(teacherId));
 	}
 
 	private void requireConstraintTeacher(Authentication authentication, String semesterCode, String teacherId) {

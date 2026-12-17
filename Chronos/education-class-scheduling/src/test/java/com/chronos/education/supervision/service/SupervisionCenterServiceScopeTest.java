@@ -3,6 +3,7 @@ package com.chronos.education.supervision.service;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IAdminUserRepository;
 import com.chronos.Idao.IOrganizationRepository;
 import com.chronos.education.scheduling.dao.CourseOfferingRepository;
@@ -82,7 +83,7 @@ class SupervisionCenterServiceScopeTest {
 				scopes, mock(EducationIdentityService.class), mock(DomainEventOutboxService.class),
 				mock(IAuditLogService.class), null, published, null);
 		service.configureAssignmentDirectory(mock(IOrganizationRepository.class), mock(IAdminUserRepository.class),
-				mock(EducationUserBindingRepository.class), offerings);
+				mock(EducationUserBindingRepository.class), offerings, mock(AccountOrganizationResolver.class));
 
 		assertThatThrownBy(() -> service.createAssignment("admin", "plan", "supervisor", "teacher", "entry", null))
 				.isInstanceOf(AccessDeniedException.class).hasMessage("已发布课次不属于督导计划的学校或校区");

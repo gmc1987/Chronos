@@ -111,14 +111,24 @@ public class WorkflowSecurityService {
 		if (actor == null)
 			return false;
 		WorkflowInstance i = instances.findById(instanceId).orElse(null);
-		if (i == null || !definitions.findById(i.getDefinitionId())
-				.map(d -> productAccess.allows(d.getFlowCode())
-						&& productAccess.canViewInstance(d.getFlowCode(), i.getInitiator(), actor)
-						&& taskGuards.stream().filter(guard -> guard.supports(d.getFlowCode()))
-								.allMatch(guard -> guard.canView(i.getBusinessKey(), actor))).orElse(false))
+		if (i == null)
+			return false;
+		WorkflowDefinition definition = definitions.findById(i.getDefinitionId()).orElse(null);
+		if (definition == null || !productAccess.allows(definition.getFlowCode())
+				|| !productAccess.canViewInstance(definition.getFlowCode(), i.getInitiator(), actor))
+			return false;
+		String flowCode = definition.getFlowCode();
+		var applicableGuards = taskGuards.stream().filter(guard -> guard.supports(flowCode)).toList();
+		if (applicableGuards.stream().anyMatch(guard -> !guard.canView(i.getBusinessKey(), actor)))
 			return false;
 		if (isSuperAdmin(actor) || actor.equals(i.getInitiator())
 				|| participants.existsByInstanceIdAndUsernameAndActiveTrue(instanceId, actor))
+			return true;
+		// A pending candidate needs to read the form before claiming it. Claiming and
+		// editing still require their own task checks and never follow from this read access.
+		if (tasks.existsClaimableTaskForUser(instanceId, actor)
+				&& productAccess.canHandle(flowCode, i.getInitiator(), actor)
+				&& applicableGuards.stream().allMatch(guard -> guard.canAccess(i.getBusinessKey(), actor)))
 			return true;
 		if (canDefinition(actor, i.getDefinitionId(), "MANAGE") || canDefinition(actor, i.getDefinitionId(), "VIEW"))
 			return true;

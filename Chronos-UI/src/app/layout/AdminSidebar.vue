@@ -18,6 +18,7 @@ import AdminSidebarNode from './AdminSidebarNode.vue'
 import { currentAdminNavigation } from '../../api/admin'
 import { industryBranding } from '../../industries/core'
 
+const emit = defineEmits(['menus-loaded'])
 const route = useRoute()
 const branding = industryBranding
 const collapsed = ref(false)
@@ -55,6 +56,7 @@ onMounted(async () => {
   }
   const nodes = normalizeMenus(menus)
   menuItems.value = [...nodes.filter(node => !node.children.length), ...nodes.filter(node => node.children.length)]
+  emit('menus-loaded', nodes)
 })
 
 // 菜单路径只匹配自身及其真正的下级路由，避免 /homework 同时匹配 /homework-analysis。

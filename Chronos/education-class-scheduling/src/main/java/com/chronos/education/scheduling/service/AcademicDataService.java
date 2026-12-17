@@ -669,7 +669,7 @@ public class AcademicDataService {
 				.filter(binding -> "ACTIVE".equals(binding.getStatus())).isPresent()) {
 			throw new IllegalStateException("教师仍绑定登录账号，解除绑定后才能删除");
 		}
-		if (teachingAssignments.countByTeacherId(id) > 0 || offerings.existsByTeacherId(id)) {
+		if (teachingAssignments.countByTeacherId(id) > 0 || offerings.countTeachingOfferings(id) > 0) {
 			throw new IllegalStateException("教师已被教学任务引用，不能删除");
 		}
 		teachers.deleteById(id);

@@ -220,13 +220,13 @@ public class SchedulingAgentPlanValidator {
 					if (teacher == null || !Boolean.TRUE.equals(teacher.getEnabled())
 							|| !sameTeacherSource(item.sourceText(), teacher)
 							|| sourceOfferings.values().stream().noneMatch(offering ->
-									item.teacherId().equals(offering.getTeacherId()))) {
+									offering.includesTeacher(item.teacherId()))) {
 						throw new IllegalStateException("确认计划中的教师软偏好与当前授权数据不一致");
 					}
 					return new ScheduleRunConstraints.SoftPriority(item.kind(), item.teacherId());
 				}).toList();
 		Set<String> targetTeachers = sourceOfferings.values().stream()
-				.map(CourseOffering::getTeacherId).collect(Collectors.toSet());
+				.flatMap(offering -> offering.teachingTeacherIds().stream()).collect(Collectors.toSet());
 		if (plan.slotRules().stream().map(item -> item.targetType() + "|" + item.targetId()
 				+ "|" + item.dayOfWeek() + "|" + item.periodNo()).distinct().count()
 				!= plan.slotRules().size()) {

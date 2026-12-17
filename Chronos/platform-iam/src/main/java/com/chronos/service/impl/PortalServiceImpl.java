@@ -32,6 +32,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
+import com.chronos.security.AccountOrganizationResolver;
 
 @Service
 @Transactional(readOnly = true)
@@ -39,6 +40,7 @@ public class PortalServiceImpl implements IPortalService {
     private static final String DEFAULT_LAYOUT = "[\"quick-entry\",\"todo\",\"announcement\",\"notice\",\"meeting\",\"supervision\",\"ai-assistant\",\"data-card\"]";
     private final IAdminUserRepository userRepository;
     private final IOrganizationRepository organizationRepository;
+    private final AccountOrganizationResolver accountOrganizations;
     private final IPortalApplicationRepository applicationRepository;
     private final IPortalWidgetRepository widgetRepository;
     private final IUserPortalPreferenceRepository preferenceRepository;
@@ -53,9 +55,11 @@ public class PortalServiceImpl implements IPortalService {
             IUserPortalPreferenceRepository preferenceRepository,
             IUserPortalApplicationRepository userApplicationRepository,IEmployeeRepository employeeRepository,
             IEmployeeAssignmentRepository assignmentRepository,IOrganizationUnitRepository unitRepository,
-            IPositionRepository positionRepository,IJobLevelRepository levelRepository) {
+            IPositionRepository positionRepository,IJobLevelRepository levelRepository,
+            AccountOrganizationResolver accountOrganizations) {
         this.userRepository = userRepository;
         this.organizationRepository = organizationRepository;
+        this.accountOrganizations = accountOrganizations;
         this.applicationRepository = applicationRepository;
         this.widgetRepository = widgetRepository;
         this.preferenceRepository = preferenceRepository;
@@ -74,10 +78,11 @@ public class PortalServiceImpl implements IPortalService {
         data.put("email", user.getEmail());
         data.put("phone", user.getPhone());
         data.put("avatarUrl", user.getAvatarUrl());
-        data.put("organizationId", user.getOrganizationId());
+        String organizationId = accountOrganizations.uniqueOrganizationId(user);
+        data.put("organizationId", organizationId);
         data.put("positionName", user.getPositionName());
-        if (user.getOrganizationId() != null) {
-            organizationRepository.findById(user.getOrganizationId()).ifPresent(org -> {
+        if (organizationId != null) {
+            organizationRepository.findById(organizationId).ifPresent(org -> {
                 data.put("organizationName", org.getOrganizationName());
                 data.put("organizationCode", org.getOrgCode());
             });
@@ -297,7 +302,22 @@ public class PortalServiceImpl implements IPortalService {
     private Object validateLayout(String username,Object layout){if(!(layout instanceof List<?> list))throw new IllegalArgumentException("门户布局必须是组件编码数组");if(list.size()>20)throw new IllegalArgumentException("门户布局最多20个组件");Set<String> enabled=widgets(username).stream().map(w->String.valueOf(w.get("code"))).collect(Collectors.toSet());List<String> result=new ArrayList<>();for(Object item:list){String code=String.valueOf(item);if(!enabled.contains(code))throw new IllegalArgumentException("无效、已停用或无权使用的Widget："+code);if(!result.contains(code))result.add(code);}return result;}
     private void validateRoute(PortalApplication app){String mode=app.getOpenMode()==null?"INTERNAL":app.getOpenMode();String route=app.getRoutePath();requireText(route,"访问地址");if("INTERNAL".equals(mode)){if(!route.startsWith("/")||route.startsWith("//")||route.contains("://"))throw new IllegalArgumentException("内部应用地址必须是站内绝对路径");return;}if(!"EXTERNAL".equals(mode))throw new IllegalArgumentException("打开方式无效");try{URI uri=URI.create(route);if(!"https".equalsIgnoreCase(uri.getScheme())||uri.getHost()==null)throw new IllegalArgumentException("外部应用仅允许HTTPS地址");Set<String> hosts=java.util.Arrays.stream(externalHosts.split(",")).map(String::trim).filter(v->!v.isBlank()).collect(Collectors.toSet());if(!hosts.isEmpty()&&!hosts.contains(uri.getHost()))throw new IllegalArgumentException("外部应用域名不在可信名单");}catch(IllegalArgumentException e){throw new IllegalArgumentException("外部应用地址不安全："+e.getMessage());}}
     private void requireText(String value,String name){if(value==null||value.isBlank())throw new IllegalArgumentException(name+"不能为空");}
-    private boolean audienceAllowed(String username,String roleCodes,String organizationIds,String departmentIds){if((roleCodes==null||roleCodes.isBlank())&&(organizationIds==null||organizationIds.isBlank())&&(departmentIds==null||departmentIds.isBlank()))return true;AdminUser user=requireUser(username);Set<String> roles=user.getRoles().stream().map(r->r.getRoleCode()).filter(java.util.Objects::nonNull).collect(Collectors.toSet());if(matches(roleCodes,roles))return true;if(user.getEmployeeId()==null)return false;var primary=assignmentRepository.findCurrentPrimaryAssignment(user.getEmployeeId(),java.time.LocalDate.now());return primary.map(a->matches(organizationIds,Set.of(a.getOrganizationId()))||matches(departmentIds,Set.of(a.getOrganizationUnitId()))).orElse(false);}
+    private boolean audienceAllowed(String username, String roleCodes, String organizationIds, String departmentIds) {
+        if ((roleCodes == null || roleCodes.isBlank()) && (organizationIds == null || organizationIds.isBlank())
+                && (departmentIds == null || departmentIds.isBlank())) return true;
+
+        AdminUser user = requireUser(username);
+        Set<String> roles = user.getRoles().stream().map(role -> role.getRoleCode())
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        if (matches(roleCodes, roles)) return true;
+        if (organizationIds != null && !organizationIds.isBlank()
+                && matches(organizationIds, accountOrganizations.organizationIds(user))) return true;
+        if (user.getEmployeeId() == null || departmentIds == null || departmentIds.isBlank()) return false;
+
+        return assignmentRepository.findCurrentPrimaryAssignment(user.getEmployeeId(), java.time.LocalDate.now())
+                .map(assignment -> matches(departmentIds, Set.of(assignment.getOrganizationUnitId())))
+                .orElse(false);
+    }
     private boolean matches(String csv,Set<String> values){if(csv==null||csv.isBlank())return false;return java.util.Arrays.stream(csv.split(",")).map(String::trim).anyMatch(values::contains);}
 
     private Object parseLayout(String json) {

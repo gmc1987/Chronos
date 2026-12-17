@@ -22,7 +22,7 @@ class DeliveryModelBoundaryTest {
 	void builtInCollaborationFlowsRequireTheirOwnProduct() {
 		var license = mock(CustomerLicense.class);
 		when(license.customer()).thenReturn(true);
-		var guard = new DeliveryBoundary(license, null, null, null).collaborationWorkflowLicense();
+		var guard = new DeliveryBoundary(license, null, null, null, null).collaborationWorkflowLicense();
 		assertTrue(guard.supports("STAFF_BUSINESS_TRIP_APPROVAL"));
 		assertTrue(guard.supports("EDU_STUDENT_LEAVE_APPROVAL"));
 		assertThrows(AccessDeniedException.class, () -> guard.validate("operator", Map.of()));
@@ -35,7 +35,7 @@ class DeliveryModelBoundaryTest {
 		var license = mock(CustomerLicense.class);
 		when(license.customer()).thenReturn(true);
 		when(license.moduleAllowed("COLLABORATION_OFFICE")).thenReturn(true);
-		var policy = new DeliveryBoundary(license, null, null, null).workflowProductAccess();
+		var policy = new DeliveryBoundary(license, null, null, null, null).workflowProductAccess();
 
 		assertTrue(policy.allows("STAFF_BUSINESS_TRIP_APPROVAL"));
 		assertFalse(policy.allows("EDU_TEACHER_PERSONNEL_ONBOARD"));
@@ -50,7 +50,7 @@ class DeliveryModelBoundaryTest {
 		var license = mock(CustomerLicense.class);
 		when(license.customer()).thenReturn(true);
 		var registry = new TestRegistry();
-		new DeliveryBoundary(license, null, null, null).addInterceptors(registry);
+		new DeliveryBoundary(license, null, null, null, null).addInterceptors(registry);
 		HandlerInterceptor guard = registry.interceptor();
 		var request = new MockHttpServletRequest("GET", "/ai-model/models/list");
 		ServletRequestPathUtils.parseAndCache(request);

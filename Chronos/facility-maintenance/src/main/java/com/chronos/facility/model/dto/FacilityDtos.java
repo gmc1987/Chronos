@@ -27,7 +27,8 @@ public final class FacilityDtos {
 			String contactName,
 			String contactPhone,
 			String dispatchMode,
-			List<String> reportFileIds) {
+			List<String> reportFileIds,
+			String organizationId) {
 	}
 
 	public record DispatchCommand(String technicianId, String remark) {

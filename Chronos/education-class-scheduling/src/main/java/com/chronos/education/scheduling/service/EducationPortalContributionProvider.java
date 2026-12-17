@@ -2,7 +2,7 @@ package com.chronos.education.scheduling.service;
 
 import com.chronos.Idao.IEmployeeAssignmentRepository;
 import com.chronos.Idao.IOrganizationRepository;
-import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.education.scheduling.dao.AcademicTermRepository;
 import com.chronos.education.scheduling.dao.AdministrativeClassRepository;
 import com.chronos.education.scheduling.dao.BellPeriodRepository;
@@ -60,7 +60,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 	private final ScheduleOccurrenceService occurrences;
 	private final IEmployeeAssignmentRepository employeeAssignments;
 	private final IOrganizationRepository organizations;
-	private final IAdminUserRepository accounts;
+	private final AccountOrganizationResolver accountOrganizations;
 
 	public EducationPortalContributionProvider(
 			TeacherAcademicProfileRepository teachers,
@@ -78,7 +78,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 			ScheduleOccurrenceService occurrences,
 			IEmployeeAssignmentRepository employeeAssignments,
 			IOrganizationRepository organizations,
-			IAdminUserRepository accounts) {
+			AccountOrganizationResolver accountOrganizations) {
 		this.teachers = teachers;
 		this.students = students;
 		this.classes = classes;
@@ -94,7 +94,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 		this.occurrences = occurrences;
 		this.employeeAssignments = employeeAssignments;
 		this.organizations = organizations;
-		this.accounts = accounts;
+		this.accountOrganizations = accountOrganizations;
 	}
 
 	@Override
@@ -138,7 +138,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 			return;
 		}
 		teachers.findById(teacherIds.iterator().next()).ifPresent(teacher -> {
-			long courseCount = offerings.findByTeacherIdOrderByOfferingCode(teacher.getId()).size();
+			long courseCount = offerings.countTeachingOfferings(teacher.getId());
 			data.put("teacherSummary", Map.of(
 					"teacherName", teacher.getTeacherName(),
 					"maxWeeklyLessons", teacher.getMaxWeeklyLessons() == null ? 0 : teacher.getMaxWeeklyLessons(),
@@ -184,7 +184,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 		for (EducationUserBinding binding : activeBindings) {
 			switch (binding.getProfileType()) {
 				case "TEACHER" -> byId.values().stream()
-						.filter(item -> binding.getProfileId().equals(item.getTeacherId()))
+						.filter(item -> item.includesTeacher(binding.getProfileId()))
 						.map(CourseOffering::getId)
 						.forEach(result::add);
 				case "STUDENT" -> addStudentOfferings(binding.getProfileId(), result);
@@ -359,9 +359,9 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 		String effectiveTeacherId = occurrence.substituteTeacherId() == null
 				? originalTeacherId
 				: occurrence.substituteTeacherId();
-		String effectiveTeacherName = teacherNames.getOrDefault(
-				effectiveTeacherId,
-				occurrence.entry().teacherName());
+		String effectiveTeacherName = occurrence.substituteTeacherId() == null ? occurrence.entry().teacherName()
+				: teacherNames.getOrDefault(effectiveTeacherId, effectiveTeacherId)
+						+ (offering == null || offering.getCoTeacherName() == null ? "" : "、" + offering.getCoTeacherName());
 		Map<String, Object> value = new LinkedHashMap<>();
 		value.put("occurrenceKey", occurrence.occurrenceKey());
 		value.put("date", occurrence.date());
@@ -444,8 +444,7 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 						.map(id -> employeeAssignments.findCurrentPrimaryAssignment(id, LocalDate.now()))
 						.flatMap(Optional::stream).map(EmployeeAssignment::getOrganizationId).findFirst()
 						.or(() -> teacherIds.isEmpty() ? Optional.empty()
-								: Optional.ofNullable(accounts.findByUsername(username))
-										.map(account -> account.getOrganizationId()));
+								: Optional.ofNullable(accountOrganizations.uniqueOrganizationId(username)));
 		return organizationId.flatMap(organizations::findById)
 				.filter(org -> Integer.valueOf(1).equals(org.getStatus()))
 				.flatMap(org -> {

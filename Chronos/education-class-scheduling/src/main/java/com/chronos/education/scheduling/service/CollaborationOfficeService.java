@@ -1,6 +1,7 @@
 package com.chronos.education.scheduling.service;
 
 import com.chronos.Idao.IAdminUserRepository;
+import com.chronos.security.AccountOrganizationResolver;
 import com.chronos.Idao.IEmployeeRepository;
 import com.chronos.education.scheduling.model.CollaborationFileShare;
 import com.chronos.education.scheduling.model.OfficeApprovalRequest;
@@ -34,6 +35,7 @@ public class CollaborationOfficeService {
 	private final OfficialDocumentRepository documents;
 	private final CollaborationFileShareRepository shares;
 	private final IAdminUserRepository accounts;
+	private final AccountOrganizationResolver accountOrganizations;
 	private final IEmployeeRepository employees;
 	private final WorkflowService workflow;
 	private final ManagedFileService files;
@@ -44,9 +46,8 @@ public class CollaborationOfficeService {
 		return "customer".equals(deliveryMode);
 	}
 
-	private String officeSchool(String actor) {
-		var account = accounts.findByUsername(actor);
-		return account == null ? null : account.getOrganizationId();
+	public String officeSchool(String actor) {
+		return accountOrganizations.uniqueOrganizationId(actor);
 	}
 
 	private boolean ownsSchoolResource(String actor, OfficeResource resource) {
@@ -61,6 +62,7 @@ public class CollaborationOfficeService {
 			OfficialDocumentRepository documents,
 			CollaborationFileShareRepository shares,
 			IAdminUserRepository accounts,
+			AccountOrganizationResolver accountOrganizations,
 			IEmployeeRepository employees,
 			WorkflowService workflow,
 			ManagedFileService files) {
@@ -69,6 +71,7 @@ public class CollaborationOfficeService {
 		this.documents = documents;
 		this.shares = shares;
 		this.accounts = accounts;
+		this.accountOrganizations = accountOrganizations;
 		this.employees = employees;
 		this.workflow = workflow;
 		this.files = files;
@@ -316,13 +319,13 @@ public class CollaborationOfficeService {
 		}
 		CollaborationFileShare value = new CollaborationFileShare();
 		value.setOwnerUsername(username);
-		String schoolId = accountOrganization(username);
+		String schoolId = officeSchool(username);
 		if (customer) {
 			if (schoolId == null) {
 				throw new AccessDeniedException("共享文档需要使用所属学校的账号");
 			}
 			if ("USER".equals(type) && Arrays.stream(command.audienceValue().split(",", -1))
-					.map(String::trim).anyMatch(target -> !schoolId.equals(accountOrganization(target)))) {
+					.map(String::trim).anyMatch(target -> !schoolId.equals(officeSchool(target)))) {
 				throw new AccessDeniedException("共享对象必须属于本校");
 			}
 		}
@@ -338,7 +341,7 @@ public class CollaborationOfficeService {
 	public CollaborationFileShare attachShare(String username, String id, String fileId) {
 		CollaborationFileShare value = ownedShare(username, id);
 		if ("customer".equals(deliveryMode) && !CollaborationShareAudience.canReadInCustomerDeployment(
-				value, username, accountOrganization(username))) {
+				value, username, officeSchool(username))) {
 			throw new AccessDeniedException("无权维护该学校的共享文件");
 		}
 		String selected = required(fileId, "文件编号不能为空");
@@ -350,7 +353,7 @@ public class CollaborationOfficeService {
 	@Transactional(readOnly = true)
 	public List<CollaborationFileShare> visibleShares(String username, String organizationId) {
 		if ("customer".equals(deliveryMode)) {
-			String schoolId = accountOrganization(username);
+			String schoolId = officeSchool(username);
 			return schoolId == null ? List.of() : shares.findByOwnerOrganizationIdAndStatusOrderByCreateTimeDesc(schoolId, "ACTIVE").stream()
 					.filter(value -> value.getFileId() != null)
 					.filter(value -> CollaborationShareAudience.canReadInCustomerDeployment(value, username, schoolId))
@@ -361,10 +364,6 @@ public class CollaborationOfficeService {
 				.toList();
 	}
 
-	private String accountOrganization(String username) {
-		var account = accounts.findByUsername(username);
-		return account == null ? null : blankToNull(account.getOrganizationId());
-	}
 
 	@Transactional
 	public void approveWorkflow(String flowCode, String instanceId, String completedBy) {

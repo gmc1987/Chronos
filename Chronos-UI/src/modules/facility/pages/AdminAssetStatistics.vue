@@ -39,7 +39,7 @@
     </div>
     <Teleport to=".admin-root" defer>
       <el-button
-        v-show="!assistantOpen"
+        v-show="pageActive && !assistantOpen"
         class="statistics-assistant-trigger"
         type="primary"
         circle
@@ -49,7 +49,7 @@
         :aria-expanded="assistantOpen"
         @click="assistantOpen = true"
       ><span class="assistant-robot-icon" aria-hidden="true" /></el-button>
-      <aside v-show="assistantOpen" id="asset-statistics-assistant" class="statistics-assistant" aria-label="资产统计分析助手">
+      <aside v-show="pageActive && assistantOpen" id="asset-statistics-assistant" class="statistics-assistant" aria-label="资产统计分析助手">
         <AssetAnalysisAssistant :organization-id="organizationId" :dictionary="dictionary">
           <template #actions><el-button text size="small" @click="assistantOpen = false">收起</el-button></template>
         </AssetAnalysisAssistant>
@@ -59,7 +59,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref } from 'vue'
 import OrganizationSelect from '../../../components/OrganizationSelect.vue'
 import AssetAnalysisAssistant from '../components/AssetAnalysisAssistant.vue'
 import AssetStatisticsDrill from '../components/AssetStatisticsDrill.vue'
@@ -82,6 +82,9 @@ const defaults = { keyword: '', category: '', source: '', status: '' }
 const filters = reactive({ ...defaults })
 const organizationId = ref('')
 const assistantOpen = ref(false)
+const pageActive = ref(true)
+onActivated(() => { pageActive.value = true })
+onDeactivated(() => { pageActive.value = false })
 const exporting = ref(false)
 const chartMetrics = reactive({})
 const dictionary = ref({}), totals = ref({})
