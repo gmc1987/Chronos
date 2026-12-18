@@ -32,7 +32,7 @@ public class ScheduleEntry extends BaseEntity {
 	@Column(name = "offering_id", length = 64, nullable = false)
 	private String offeringId;
 
-	@Column(name = "classroom_id", length = 64, nullable = false)
+	@Column(name = "classroom_id", length = 64)
 	private String classroomId;
 
 	@Column(name = "day_of_week", nullable = false)

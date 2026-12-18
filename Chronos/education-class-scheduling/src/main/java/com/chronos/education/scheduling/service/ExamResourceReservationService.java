@@ -126,10 +126,10 @@ public class ExamResourceReservationService {
 			return;
 		}
 		for (ExamRoom room : rooms.findBySessionId(exam.getId())) {
-			if (classroomId.equals(room.getClassroomId())) {
+			if (classroomId != null && classroomId.equals(room.getClassroomId())) {
 				throw new IllegalStateException("课程与已发布考试占用的教室冲突");
 			}
-			if (invigilators.findByRoomIdAndStatus(room.getId(), "ASSIGNED")
+			if (teacherId != null && invigilators.findByRoomIdAndStatus(room.getId(), "ASSIGNED")
 					.stream().anyMatch(item -> Objects.equals(
 							teacherId, item.getTeacherId()))) {
 				throw new IllegalStateException("授课教师已有监考任务");

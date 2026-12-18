@@ -126,7 +126,7 @@ public class ScheduleOccurrenceService {
 				.collect(Collectors.toMap(CourseOffering::getId, item -> item));
 		Map<String, Classroom> classroomById = classrooms.findAllById(
 				publishedEntries.stream()
-						.map(ScheduleEntry::getClassroomId)
+						.map(ScheduleEntry::getClassroomId).filter(java.util.Objects::nonNull)
 						.collect(Collectors.toSet()))
 				.stream()
 				.collect(Collectors.toMap(Classroom::getId, item -> item));
@@ -275,7 +275,7 @@ public class ScheduleOccurrenceService {
 		Map<String, String> teacherByOffering = offerings
 				.findBySemesterCodeOrderByOfferingCode(semesterCode)
 				.stream()
-				.collect(Collectors.toMap(CourseOffering::getId, CourseOffering::getTeacherId));
+				.collect(Collectors.toMap(CourseOffering::getId, offering -> java.util.Objects.toString(offering.getTeacherId(), "")));
 		return leaveRecords.findByStartDateLessThanEqualAndEndDateGreaterThanEqual(
 				term.getEndDate(), term.getStartDate()).stream()
 				.filter(leave -> TEACHER_LEAVE_TYPES.contains(leave.getApplicantType()))
@@ -615,7 +615,7 @@ public class ScheduleOccurrenceService {
 		String substituteId = "SUBSTITUTE".equals(command.getExceptionType()) ? command.getSubstituteTeacherId() : null;
 		List<String> teacherIds = sourceOffering.teachingTeacherIds(substituteId);
 		if ("SUBSTITUTE".equals(command.getExceptionType())
-				&& sourceOffering.includesTeacher(substituteId)) {
+				&& (sourceOffering.isTeacherOptional() || sourceOffering.includesTeacher(substituteId))) {
 			throw new IllegalArgumentException("代课教师不能是原任课教师");
 		}
 		if (teacherIds.stream().anyMatch(id -> teacherOnApprovedLeave(id, date))) {
@@ -628,16 +628,18 @@ public class ScheduleOccurrenceService {
 		if (!teachingDate) {
 			throw new IllegalStateException("目标日期不是教学日");
 		}
-		Classroom classroom = classrooms.findById(classroomId)
+		Classroom classroom = classroomId == null ? null : classrooms.findById(classroomId)
 				.orElseThrow(() -> new IllegalArgumentException("目标教室不存在"));
-		if (!classroom.allowsScheduling()) {
-			throw new IllegalStateException("目标教室已停用");
-		}
-		if (classroom.getCapacity() < sourceOffering.getStudentCount()) {
-			throw new IllegalStateException("目标教室容量小于教学班人数");
+		if (classroom != null) {
+			if (!classroom.allowsScheduling()) {
+				throw new IllegalStateException("目标教室已停用");
+			}
+			if (classroom.getCapacity() < sourceOffering.getStudentCount()) {
+				throw new IllegalStateException("目标教室容量小于教学班人数");
+			}
 		}
 		int weekday = date.getDayOfWeek().getValue();
-		boolean unavailable = unavailableSlots
+		boolean unavailable = classroomId != null && unavailableSlots
 				.findBySemesterCodeOrderByClassroomIdAscDayOfWeekAscStartPeriodAsc(source.getSemesterCode())
 				.stream()
 				.filter(slot -> "ACTIVE".equals(slot.getStatus()))
@@ -662,7 +664,7 @@ public class ScheduleOccurrenceService {
 
 		Set<String> sourceStudents = studentIds(source.getOfferingId());
 		// 调课、补课和代课不能占用已发布考试的考场、监考教师或考生。
-		for (String teacherId : teacherIds) {
+		for (String teacherId : teacherIds.isEmpty() ? java.util.Collections.<String>singletonList(null) : teacherIds) {
 			examReservations.assertDatedCourseAvailable(
 					source.getSemesterCode(),
 					sourceOffering.getCampusId(),
@@ -691,8 +693,11 @@ public class ScheduleOccurrenceService {
 					.orElse(null);
 			List<String> occupiedTeachers = occupiedOffering == null ? List.of()
 					: occupiedOffering.teachingTeacherIds(occupied.substituteTeacherId());
-			if (classroomId.equals(occupied.effectiveClassroomId())) {
+			if (classroomId != null && classroomId.equals(occupied.effectiveClassroomId())) {
 				throw new IllegalStateException("目标时段教室已被占用");
+			}
+			if (CourseOffering.conflictsWithFixedPeriod(sourceOffering, occupiedOffering, offerings::findCombinedSourceClassIds)) {
+				throw new IllegalStateException("目标时段行政班已有课程");
 			}
 			if (teacherIds.stream().anyMatch(occupiedTeachers::contains)) {
 				throw new IllegalStateException("目标时段教师已有课程");

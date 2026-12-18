@@ -532,6 +532,11 @@ public class EducationPortalContributionProvider implements PortalContributionPr
 	}
 
 	private void addStudentOfferings(String studentId, Set<String> target) {
+		students.findById(studentId)
+				.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus()))
+				.map(StudentProfile::getAdministrativeClassId)
+				.ifPresent(classId -> offerings.findByAdministrativeClassIdAndTeacherOptionalTrueAndStatus(classId, "ACTIVE")
+						.forEach(offering -> target.add(offering.getId())));
 		teachingClassMembers.findByStudentIdAndEnrollmentStatus(studentId, "ENROLLED").stream()
 				.map(item -> item.getOfferingId())
 				.forEach(target::add);

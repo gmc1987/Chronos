@@ -253,7 +253,7 @@ public class SchedulePlanVersionService {
 			CourseOffering offering = offerings.findById(entry.getOfferingId())
 					.orElseThrow(() -> new IllegalStateException(
 							"课表版本引用的教学任务不存在"));
-			String campusId = classrooms.findById(entry.getClassroomId())
+			String campusId = entry.getClassroomId() == null ? offering.getCampusId() : classrooms.findById(entry.getClassroomId())
 					.orElseThrow(() -> new IllegalStateException("课表版本引用的教室不存在"))
 					.getCampusId();
 			Set<String> studentIds = members
@@ -263,7 +263,8 @@ public class SchedulePlanVersionService {
 					.map(member -> member.getStudentId())
 					.collect(Collectors.toSet());
 			try {
-				for (String teacherId : offering.teachingTeacherIds()) {
+				List<String> teacherIds = offering.teachingTeacherIds();
+				for (String teacherId : teacherIds.isEmpty() ? java.util.Collections.<String>singletonList(null) : teacherIds) {
 					examReservations.assertWeeklyCourseAvailable(
 						entry.getSemesterCode(), campusId,
 						entry.getDayOfWeek(), entry.getPeriodNo(),
@@ -357,7 +358,7 @@ public class SchedulePlanVersionService {
 				.filter(item -> campuses.contains(item.getCampusId()))
 				.map(Classroom::getId).collect(Collectors.toSet());
 		return schedule.stream().filter(item -> allowedOfferings.contains(item.getOfferingId())
-				&& allowedRooms.contains(item.getClassroomId())).toList();
+				&& (item.getClassroomId() == null || allowedRooms.contains(item.getClassroomId()))).toList();
 	}
 
 	void assertOrganizationEntries(List<ScheduleEntry> schedule, Set<String> campuses) {

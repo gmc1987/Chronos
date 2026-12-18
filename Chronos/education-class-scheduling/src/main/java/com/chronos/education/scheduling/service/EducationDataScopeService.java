@@ -406,11 +406,23 @@ public class EducationDataScopeService {
 						.anyMatch(assignment -> termId.equals(assignment.getAcademicTermId()));
 	}
 
-	public String activeTeacherName(String teacherId) {
-		return teachers.findById(teacherId)
-				.filter(teacher -> Boolean.TRUE.equals(teacher.getEnabled())
-						&& "ACTIVE".equals(teacher.getEmploymentStatus()))
-				.orElseThrow(() -> new IllegalArgumentException("协同教师不可用")).getTeacherName();
+	public List<TeacherAcademicProfile> schedulingTeacherOptions(String termId, Set<String> campuses) {
+		if (campuses.isEmpty()) {
+			return List.of();
+		}
+		// 首条教学任务的教师也必须可选，按任职或学期任教关系判断所属范围。
+		return teachers.findSchedulingTeacherOptions(campuses, termId, LocalDate.now());
+	}
+
+	public String activeCoTeacherName(String teacherId, String termId, Set<String> campuses) {
+		var teacher = teachers.findById(teacherId)
+				.filter(value -> Boolean.TRUE.equals(value.getEnabled())
+						&& "ACTIVE".equals(value.getEmploymentStatus()))
+				.orElseThrow(() -> new IllegalArgumentException("协同教师不可用"));
+		if (!teacherBelongsToTerm(teacher, termId, campuses)) {
+			throw new AccessDeniedException("协同教师不属于当前学期的机构范围");
+		}
+		return teacher.getTeacherName();
 	}
 
 	public void assertTeacherForTerm(EducationDataScope scope, String teacherId, String termId, Set<String> campuses) {
@@ -674,7 +686,7 @@ public class EducationDataScopeService {
 		ScheduleEntry entry = scheduleEntries.findById(entryId)
 				.orElseThrow(() -> new IllegalArgumentException("课表项不存在"));
 		assertOfferingAccess(scope, entry.getOfferingId());
-		assertClassroomAccess(scope, entry.getClassroomId());
+		if (entry.getClassroomId() != null) assertClassroomAccess(scope, entry.getClassroomId());
 	}
 
 	public boolean canAccessOffering(EducationDataScope scope, CourseOffering offering) {

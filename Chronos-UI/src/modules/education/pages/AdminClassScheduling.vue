@@ -89,6 +89,7 @@
             <el-button v-if="termManagement" v-permission="['education:scheduling:manage']" type="primary" :loading="candidateGenerating" @click="generateFullSchedule">按规则全量自动排课</el-button>
             <el-button v-if="termManagement" v-permission="['education:scheduling:manage']" type="success" @click="publishVersion">发布当前课表</el-button>
             <el-button type="primary" @click="openEntry()">新增排课</el-button>
+            <el-button v-if="termManagement" v-permission="['education:scheduling:manage']" @click="openFixedPeriod">批量设置固定课</el-button>
             <input ref="scheduleFileInput" type="file" accept=".xlsx" hidden @change="importSchedule" />
           </div>
         </div>
@@ -540,10 +541,45 @@
 	  </el-tab-pane>
     </el-tabs>
 
+    <el-dialog v-model="fixedPeriodDialog" title="批量设置固定课" width="640px">
+      <el-form label-width="108px">
+        <el-form-item label="课程">
+          <el-select v-model="fixedPeriod.courseId" filterable>
+            <el-option v-for="course in courses.filter(item => item.enabled)" :key="course.id" :label="course.courseName" :value="course.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="适用行政班">
+          <el-select v-model="fixedPeriod.classIds" filterable multiple collapse-tags collapse-tags-tooltip>
+            <el-option v-for="item in administrativeClasses.filter(row => row.status === 'ACTIVE')"
+              :key="item.id" :label="item.className" :value="item.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="星期">
+          <el-select v-model="fixedPeriod.dayOfWeek">
+            <el-option v-for="day in 7" :key="day" :label="`星期${dayName(day)}`" :value="day" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="节次"><el-input-number v-model="fixedPeriod.periodNo" :min="1" :max="20" /></el-form-item>
+        <el-form-item label="授课周次">
+          <el-input-number v-model="fixedPeriod.startWeek" :min="1" :max="selectedTerm?.weekCount || 52" />
+          <span class="separator">至</span>
+          <el-input-number v-model="fixedPeriod.endWeek" :min="1" :max="selectedTerm?.weekCount || 52" />
+        </el-form-item>
+      </el-form>
+      <p>每个班生成一条固定课，占用该班时段。可在周课表为固定课指定教室，指定前需填写教学班人数。</p>
+      <el-alert v-if="fixedPeriodError" :title="fixedPeriodError" type="error" :closable="false" />
+      <template #footer>
+        <el-button @click="fixedPeriodDialog = false">取消</el-button>
+        <el-button type="primary" :disabled="!fixedPeriod.courseId || !fixedPeriod.classIds.length"
+          :loading="fixedPeriodSaving" @click="saveFixedPeriod">生成固定课</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="entryDialog" title="课表安排" width="600px">
       <el-form label-width="90px">
         <el-form-item label="教学任务"><el-select v-model="entryForm.offeringId" filterable @change="selectEntryOffering"><el-option v-for="item in offeringOptions" :key="item.id" :label="`${item.courseName} / ${item.teachingClassName} / ${[item.teacherName, item.coTeacherName].filter(Boolean).join('、')}`" :value="item.id" /></el-select></el-form-item>
-        <el-form-item label="教室"><el-select v-model="entryForm.classroomId" filterable><el-option v-for="item in classroomOptions" :key="item.id" :label="`${item.buildingName ? item.buildingName + ' · ' : ''}${item.roomName}（${item.capacity}人）`" :value="item.id" /></el-select></el-form-item>
+        <el-form-item label="教室"><el-select v-model="entryForm.classroomId" filterable
+          :clearable="entryTeacherOptional" :placeholder="entryTeacherOptional ? '可留空，仅占用班级时段' : '请选择教室'"><el-option v-for="item in classroomOptions" :key="item.id" :label="`${item.buildingName ? item.buildingName + ' · ' : ''}${item.roomName}（${item.capacity}人）`" :value="item.id" /></el-select></el-form-item>
         <el-form-item label="星期"><el-select v-model="entryForm.dayOfWeek"><el-option v-for="day in 7" :key="day" :label="`星期${dayName(day)}`" :value="day" /></el-select></el-form-item>
         <el-form-item label="节次">
           <el-select v-if="availablePeriods.length" v-model="entryForm.periodNo">
@@ -554,7 +590,7 @@
         <el-form-item label="连堂节数"><el-input-number v-model="entryForm.durationPeriods" :min="1" :max="4" /></el-form-item>
         <el-form-item label="周模式"><el-select v-model="entryForm.weekPattern"><el-option label="每周" value="ALL" /><el-option label="单周" value="ODD" /><el-option label="双周" value="EVEN" /></el-select></el-form-item>
         <el-form-item label="授课周次"><el-input-number v-model="entryForm.startWeek" :min="1" /><span class="separator">至</span><el-input-number v-model="entryForm.endWeek" :min="1" /></el-form-item>
-        <el-form-item label="锁定课程"><el-switch v-model="entryForm.locked" /><span class="form-tip">锁定后自动排课不会移动该课程</span></el-form-item>
+        <el-form-item label="锁定课程"><el-switch v-model="entryForm.locked" :disabled="entryTeacherOptional" /><span class="form-tip">锁定后自动排课不会移动该课程</span></el-form-item>
       </el-form>
       <el-alert v-if="entryError" type="error" :closable="false" :title="entryError" />
       <template #footer><el-button @click="entryDialog = false">取消</el-button><el-button type="primary" @click="saveEntry">保存并校验</el-button></template>
@@ -600,18 +636,21 @@
           </el-select>
         </el-form-item>
         <el-alert v-if="offeringForm.offeringMode !== 'COMBINED' && !offeringForm.administrativeClassId" type="warning" :closable="false" show-icon title="未绑定来源行政班：转班、留级不会自动同步该教学班成员，请单独维护成员。" />
-        <el-form-item label="主讲教师">
+        <el-form-item v-if="offeringForm.offeringMode !== 'COMBINED' && !offeringForm.termCoursePlanId" label="授课方式">
+          <el-switch v-model="offeringForm.teacherOptional" active-text="无需教师" @change="changeTeacherRequirement" />
+        </el-form-item>
+        <el-form-item v-if="!offeringForm.teacherOptional" label="主讲教师">
           <el-select v-model="offeringForm.teacherId" filterable @change="selectTeacher">
-            <el-option v-for="teacher in teachers" :key="teacher.id" :label="`${teacher.teacherName}（${teacher.teacherNo}）`" :value="teacher.id" />
+            <el-option v-for="teacher in teachingTaskTeachers" :key="teacher.id" :label="`${teacher.teacherName}（${teacher.teacherNo}）`" :value="teacher.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="协同教师">
+        <el-form-item v-if="!offeringForm.teacherOptional" label="协同教师">
           <el-select v-model="offeringForm.coTeacherId" filterable clearable placeholder="可选，与主讲教师同堂授课">
-            <el-option v-for="teacher in teachers.filter(item => item.id !== offeringForm.teacherId)"
+            <el-option v-for="teacher in teachingTaskTeachers.filter(item => item.id !== offeringForm.teacherId)"
               :key="teacher.id" :label="`${teacher.teacherName}（${teacher.teacherNo}）`" :value="teacher.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="学生人数"><el-input-number v-model="offeringForm.studentCount" :min="1" :disabled="offeringForm.offeringMode === 'COMBINED'" /><span v-if="offeringForm.offeringMode === 'COMBINED'">由来源行政班同步</span></el-form-item>
+        <el-form-item label="学生人数"><el-input-number v-model="offeringForm.studentCount" :min="offeringForm.teacherOptional ? 0 : 1" :disabled="offeringForm.offeringMode === 'COMBINED'" /><span v-if="offeringForm.offeringMode === 'COMBINED'">由来源行政班同步</span></el-form-item>
         <el-form-item label="每周课时"><el-input-number v-model="offeringForm.weeklyLessons" :min="1" /></el-form-item>
         <el-form-item label="连堂节数"><el-input-number v-model="offeringForm.preferredDurationPeriods" :min="1" :max="4" /></el-form-item>
         <el-form-item label="授课周模式"><el-select v-model="offeringForm.weekPattern"><el-option label="每周" value="ALL" /><el-option label="单周" value="ODD" /><el-option label="双周" value="EVEN" /></el-select></el-form-item>
@@ -832,6 +871,7 @@ const terms = ref([])
 const organizationId = ref(typeof route.query.organizationId === 'string' ? route.query.organizationId : '')
 const courses = ref([])
 const teachers = ref([])
+const teachingTaskTeachers = ref([])
 const students = ref([])
 const studentPage = ref(1)
 const studentTotal = ref(0)
@@ -914,7 +954,12 @@ const diffDialog = ref(false)
 const diffTitle = ref('方案差异')
 const currentDiff = ref(null)
 const entryForm = reactive({})
+const fixedPeriodDialog = ref(false)
+const fixedPeriodSaving = ref(false)
+const fixedPeriodError = ref('')
+const fixedPeriod = reactive({ classIds: [] })
 const offeringForm = reactive({})
+const entryTeacherOptional = computed(() => offeringOptions.value.some(item => item.id === entryForm.offeringId && item.teacherOptional))
 const candidateForm = reactive({})
 const constraintForm = reactive({})
 const roomConstraintForm = reactive({})
@@ -932,8 +977,10 @@ const availableOfferingClasses = computed(() => administrativeClasses.value.filt
   item.status === 'ACTIVE' && item.campusId === offeringForm.campusId))
 const selectedClassroom = computed(() => classroomOptions.value.find(item => item.id === entryForm.classroomId))
 const availablePeriods = computed(() => {
+  const campusId = selectedClassroom.value?.campusId
+    || offeringOptions.value.find(item => item.id === entryForm.offeringId)?.campusId
   const schedule = bellSchedules.value.find(item =>
-    item.schedule.defaultSchedule && item.schedule.campusId === selectedClassroom.value?.campusId)
+    item.schedule.defaultSchedule && item.schedule.campusId === campusId)
   return (schedule?.periods || []).filter(item => item.schedulable)
 })
 const allBellPeriods = computed(() => {
@@ -1075,6 +1122,7 @@ const clearSemesterData = () => {
   campuses.value = []
   roomTypes.value = []
   teachers.value = []
+  teachingTaskTeachers.value = []
   resetStudentOptions()
   administrativeClasses.value = []
   changeMajors.value = []
@@ -1099,6 +1147,7 @@ const loadDimensionOptions = async () => {
       throw new Error('接口返回的查询对象格式不正确')
     }
     teachers.value = dimensions.teachers || []
+    teachingTaskTeachers.value = dimensions.teachingTaskTeachers || teachers.value
     administrativeClasses.value = dimensions.administrativeClasses || []
     changeMajors.value = dimensions.majors || []
     offeringOptions.value = dimensions.teachingClasses || []
@@ -1125,6 +1174,7 @@ const loadAll = async () => {
   scheduleTargetId.value = ''
   schedule.value = []
   teachers.value = []
+  teachingTaskTeachers.value = []
   resetStudentOptions()
   administrativeClasses.value = []
   changeMajors.value = []
@@ -1297,6 +1347,25 @@ const changeDimension = async () => {
     loadSchedule(),
   ])
 }
+const openFixedPeriod = () => {
+  reset(fixedPeriod, { courseId: '', classIds: [], dayOfWeek: 1, periodNo: 1, startWeek: 1, endWeek: selectedTerm.value?.weekCount || 20 })
+  fixedPeriodError.value = ''
+  fixedPeriodDialog.value = true
+}
+const saveFixedPeriod = async () => {
+  fixedPeriodSaving.value = true
+  fixedPeriodError.value = ''
+  try {
+    const result = await http.post('/admin/education/schedules/fixed-class-periods', { ...fixedPeriod, semesterCode: semesterCode.value })
+    fixedPeriodDialog.value = false
+    ElMessage.success(`已设置 ${result.data.length} 个班级的固定课`)
+    await loadAll()
+  } catch (error) {
+    fixedPeriodError.value = error.message || '固定课设置失败'
+  } finally {
+    fixedPeriodSaving.value = false
+  }
+}
 const openEntry = (row) => {
   entryError.value = ''
   reset(entryForm, row ? { ...row } : { dayOfWeek: 1, periodNo: 1, durationPeriods: 1, weekPattern: 'ALL', startWeek: 1, endWeek: selectedTerm.value?.weekCount || 20, locked: false })
@@ -1325,6 +1394,12 @@ const selectEntryOffering = id => {
   if (!offering) return
   entryForm.durationPeriods = offering.preferredDurationPeriods || 1
   entryForm.weekPattern = offering.weekPattern || 'ALL'
+  if (offering.teacherOptional) {
+    entryForm.classroomId = null
+    entryForm.locked = true
+    return
+  }
+  entryForm.locked = false
   const matchingRoom = classroomOptions.value.find(item =>
     (!offering.campusId || item.campusId === offering.campusId) &&
     (!offering.requiredRoomType || item.roomType === offering.requiredRoomType) &&
@@ -1383,7 +1458,7 @@ const exportSchedule = async () => saveBlob(
   ),
   `课表-${semesterCode.value}.xlsx`,
 )
-const openOffering = (row) => { reset(offeringForm, row ? { ...row } : { studentCount: 30, weeklyLessons: 2, preferredDurationPeriods: 1, weekPattern: 'ALL', status: 'ACTIVE' }); offeringDialog.value = true }
+const openOffering = (row) => { reset(offeringForm, row ? { ...row } : { studentCount: 30, weeklyLessons: 2, preferredDurationPeriods: 1, weekPattern: 'ALL', status: 'ACTIVE', teacherOptional: false }); offeringDialog.value = true }
 const handleOfferingCampusChange = () => {
   if (!availableOfferingClasses.value.some(item => item.id === offeringForm.administrativeClassId)) {
     offeringForm.administrativeClassId = null
@@ -1392,11 +1467,21 @@ const handleOfferingCampusChange = () => {
 const selectCourse = code => {
   offeringForm.courseName = courses.value.find(item => item.courseCode === code)?.courseName || ''
 }
+const changeTeacherRequirement = optional => {
+  if (!optional) return
+  offeringForm.teacherId = null
+  offeringForm.teacherName = ''
+  offeringForm.coTeacherId = ''
+  offeringForm.coTeacherName = ''
+}
 const selectTeacher = id => {
-  offeringForm.teacherName = teachers.value.find(item => item.id === id)?.teacherName || ''
+  offeringForm.teacherName = teachingTaskTeachers.value.find(item => item.id === id)?.teacherName || ''
   if (offeringForm.coTeacherId === id) offeringForm.coTeacherId = ''
 }
 const saveOffering = async () => {
+  if (offeringForm.teacherOptional && !offeringForm.administrativeClassId) {
+    return ElMessage.warning('请选择无需教师课程的来源行政班')
+  }
   if (offeringForm.offeringMode !== 'COMBINED' && !offeringForm.administrativeClassId) {
     await ElMessageBox.confirm('未绑定来源行政班。转班、留级时不会自动同步该教学班成员，确认作为独立教学班保存吗？', '确认教学班成员维护方式', { type: 'warning' })
   }

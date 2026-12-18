@@ -39,6 +39,7 @@ import com.chronos.education.scheduling.model.ScheduleGenerationJob;
 import com.chronos.education.scheduling.model.SchedulePlanVersionView;
 import com.chronos.education.scheduling.model.SchedulePolicy;
 import com.chronos.education.scheduling.model.TeacherTimeConstraint;
+import com.chronos.education.scheduling.model.TeacherAcademicProfile;
 import com.chronos.education.scheduling.service.AutoSchedulingService;
 import com.chronos.education.scheduling.service.AcademicDataService;
 import com.chronos.education.scheduling.service.ClassSchedulingService;
@@ -118,10 +119,19 @@ public class ClassSchedulingController {
 		var majorIds = classes.stream().map(item -> item.getMajorId()).collect(java.util.stream.Collectors.toSet());
 		var majors = academicData.visibleMajors(organizationId == null ? null : java.util.Set.of(organizationId))
 				.stream().filter(item -> majorIds.contains(item.getId())).toList();
-		boolean manageTerm = scope.fullAccess() || terms.findByTermCode(semesterCode)
-				.map(term -> canManageTerm(authentication, term.getOrganizationId())).orElse(false);
+		var term = terms.findByTermCode(semesterCode);
+		boolean manageTerm = scope.fullAccess() || term
+				.map(value -> canManageTerm(authentication, value.getOrganizationId())).orElse(false);
+		List<TeacherAcademicProfile> teachingTaskTeachers = List.of();
+		if (manageTerm && term.isPresent()) {
+			Set<String> termCampuses = dataScopes.scheduleOrganizationCampuses(scope, term.get().getOrganizationId());
+			if (campusIds != null) {
+				termCampuses.retainAll(campusIds);
+			}
+			teachingTaskTeachers = dataScopes.schedulingTeacherOptions(term.get().getId(), termCampuses);
+		}
 		return ok(Map.of("fullAccess", scope.fullAccess(), "termManagement", manageTerm,
-				"teachers", teachers, "teachingClasses", offerings,
+				"teachers", teachers, "teachingTaskTeachers", teachingTaskTeachers, "teachingClasses", offerings,
 				"administrativeClasses", classes, "classrooms", classrooms, "majors", majors));
 	}
 
@@ -421,6 +431,12 @@ public class ClassSchedulingController {
 		dataScopes.assertOfferingAccess(
 				dataScopes.resolve(authentication.getName()),
 				command);
+		if (command.isTeacherOptional()) {
+			dataScopes.assertClassAccess(dataScopes.resolve(authentication.getName()), command.getAdministrativeClassId());
+			if (!fixedPeriodCampuses(authentication, command.getSemesterCode()).contains(command.getCampusId())) {
+				throw new IllegalArgumentException("教学任务不属于当前学期的机构范围");
+			}
+		}
 		validateCoTeacher(authentication, command);
 		return ok(service.saveOffering(null, command));
 	}
@@ -434,6 +450,12 @@ public class ClassSchedulingController {
 		var scope = dataScopes.resolve(authentication.getName());
 		dataScopes.assertOfferingAccess(scope, id);
 		dataScopes.assertOfferingAccess(scope, command);
+		if (command.isTeacherOptional()) {
+			dataScopes.assertClassAccess(dataScopes.resolve(authentication.getName()), command.getAdministrativeClassId());
+			if (!fixedPeriodCampuses(authentication, command.getSemesterCode()).contains(command.getCampusId())) {
+				throw new IllegalArgumentException("教学任务不属于当前学期的机构范围");
+			}
+		}
 		validateCoTeacher(authentication, command);
 		return ok(service.saveOffering(id, command));
 	}
@@ -527,6 +549,29 @@ public class ClassSchedulingController {
 		return ok(service.schedule(semesterCode, dimension, targetId, campusIds));
 	}
 
+	@PostMapping("/admin/education/schedules/fixed-class-periods")
+	@PreAuthorize("@iamAuthorization.has(authentication,'education:scheduling:manage')")
+	public ResultData<List<ScheduleEntryView>> createFixedClassPeriods(
+			@RequestBody com.chronos.education.scheduling.model.FixedClassPeriodCommand command, Authentication authentication) {
+		if (command.classIds() == null || command.classIds().isEmpty() || command.classIds().size() > 200
+				|| command.classIds().stream().anyMatch(id -> id == null || id.isBlank())) {
+			throw new IllegalArgumentException("请选择 1 至 200 个行政班");
+		}
+		var campuses = fixedPeriodCampuses(authentication, command.semesterCode());
+		var term = terms.findByTermCode(command.semesterCode().strip()).orElseThrow();
+		if (command.endWeek() != null && term.getWeekCount() != null && command.endWeek() > term.getWeekCount()) {
+			throw new IllegalArgumentException("结束周不能超过本学期教学周数");
+		}
+		var scope = dataScopes.resolve(authentication.getName());
+		var course = academicData.courseById(command.courseId());
+		if (!Boolean.TRUE.equals(course.getEnabled())
+				|| course.getOrganizationId() != null && !campuses.contains(course.getOrganizationId())) {
+			throw new IllegalArgumentException("课程未启用或不属于当前排课机构");
+		}
+		command.classIds().forEach(id -> dataScopes.assertClassAccess(scope, id));
+		return ok(service.createFixedClassPeriods(command, course, campuses));
+	}
+
 	@PostMapping("/admin/education/schedules")
 	@PreAuthorize("@iamAuthorization.any(authentication,'education:scheduling:create','education:scheduling:manage')")
 	public ResultData<ScheduleEntryView> createEntry(
@@ -534,7 +579,9 @@ public class ClassSchedulingController {
 			Authentication authentication) {
 		var scope = dataScopes.resolve(authentication.getName());
 		dataScopes.assertOfferingAccess(scope, command.offeringId());
-		dataScopes.assertClassroomAccess(scope, command.classroomId());
+		if (command.classroomId() != null && !command.classroomId().isBlank()) {
+			dataScopes.assertClassroomAccess(scope, command.classroomId());
+		}
 		return ok(service.saveEntry(null, command));
 	}
 
@@ -547,7 +594,9 @@ public class ClassSchedulingController {
 		var scope = dataScopes.resolve(authentication.getName());
 		dataScopes.assertScheduleEntryAccess(scope, id);
 		dataScopes.assertOfferingAccess(scope, command.offeringId());
-		dataScopes.assertClassroomAccess(scope, command.classroomId());
+		if (command.classroomId() != null && !command.classroomId().isBlank()) {
+			dataScopes.assertClassroomAccess(scope, command.classroomId());
+		}
 		return ok(service.saveEntry(id, command));
 	}
 
@@ -659,8 +708,10 @@ public class ClassSchedulingController {
 	private void validateCoTeacher(Authentication authentication, CourseOffering command) {
 		if (command.getCoTeacherId() == null || command.getCoTeacherId().isBlank()) return;
 		String teacherId = command.getCoTeacherId().trim();
-		requireConstraintTeacher(authentication, command.getSemesterCode(), teacherId);
-		command.setCoTeacherName(dataScopes.activeTeacherName(teacherId));
+		String semesterCode = command.getSemesterCode();
+		Set<String> campuses = fixedPeriodCampuses(authentication, semesterCode);
+		var term = terms.findByTermCode(semesterCode.strip()).orElseThrow();
+		command.setCoTeacherName(dataScopes.activeCoTeacherName(teacherId, term.getId(), campuses));
 	}
 
 	private void requireConstraintTeacher(Authentication authentication, String semesterCode, String teacherId) {
@@ -706,6 +757,16 @@ public class ClassSchedulingController {
 		} catch (org.springframework.security.access.AccessDeniedException ex) {
 			return false;
 		}
+	}
+
+	// 全局管理员的候选方案范围是全局，固定课仍必须限定在所选学期的机构内。
+	private Set<String> fixedPeriodCampuses(Authentication authentication, String semesterCode) {
+		Set<String> campuses = requireCandidateTermAccess(authentication, semesterCode);
+		if (campuses != null) {
+			return campuses;
+		}
+		var term = terms.findByTermCode(semesterCode.strip()).orElseThrow();
+		return dataScopes.scheduleOrganizationCampuses(dataScopes.resolve(authentication.getName()), term.getOrganizationId());
 	}
 
 	private Set<String> requireCandidateTermAccess(Authentication authentication, String semesterCode) {

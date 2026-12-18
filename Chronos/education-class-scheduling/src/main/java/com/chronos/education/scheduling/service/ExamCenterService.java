@@ -1541,7 +1541,7 @@ public class ExamCenterService {
 								"停课源课表已删除，不能自动恢复"));
 				CourseOffering offering = offerings.findById(entry.getOfferingId())
 						.orElseThrow();
-				String campusId = classrooms.findById(entry.getClassroomId())
+				String campusId = entry.getClassroomId() == null ? offering.getCampusId() : classrooms.findById(entry.getClassroomId())
 						.orElseThrow().getCampusId();
 				Set<String> enrolled = teachingClassMembers
 						.findByOfferingIdOrderByCreateTime(entry.getOfferingId())
@@ -1549,7 +1549,8 @@ public class ExamCenterService {
 						.filter(member -> "ENROLLED".equals(member.getEnrollmentStatus()))
 						.map(member -> member.getStudentId())
 						.collect(Collectors.toSet());
-				for (String teacherId : offering.teachingTeacherIds()) {
+				List<String> teacherIds = offering.teachingTeacherIds();
+				for (String teacherId : teacherIds.isEmpty() ? java.util.Collections.<String>singletonList(null) : teacherIds) {
 					examReservations.assertDatedCourseAvailable(
 						plan.getSemesterCode(), campusId, item.getSourceDate(),
 						entry.getPeriodNo(), entry.getDurationPeriods(),
@@ -1898,7 +1899,9 @@ public class ExamCenterService {
 		String occurrenceClassroomId = occurrence.effectiveClassroomId() == null
 				? occurrence.entry().classroomId()
 				: occurrence.effectiveClassroomId();
-		String campusId = classrooms.findById(occurrenceClassroomId)
+		String campusId = occurrenceClassroomId == null
+				? offerings.findById(occurrence.entry().offeringId()).orElseThrow().getCampusId()
+				: classrooms.findById(occurrenceClassroomId)
 				.orElseThrow(() -> new IllegalStateException(
 						"日期课表引用的教室不存在"))
 				.getCampusId();

@@ -1,6 +1,8 @@
 package com.chronos.education.scheduling.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -81,6 +83,7 @@ class ClassSchedulingServiceTest {
 	void rejectsOverlappingClassesWithSharedStudentOrCoTeacher(boolean sharedCoTeacher) {
 		CourseOffering target = new CourseOffering();
 		target.setId("combined-offering");
+		target.setSemesterCode("2026-FALL");
 		target.setTeacherId("teacher-a");
 		target.setStudentCount(2);
 		CourseOffering occupied = new CourseOffering();
@@ -119,6 +122,56 @@ class ClassSchedulingServiceTest {
 				.hasMessageContaining(sharedCoTeacher ? "教师在相同时间已有课程" : "学生在相同时间已有课程");
 	}
 
+	@Test
+	void savesTeacherlessAndRoomlessFixedPeriodsAsLockedAndShowsThemOnClassSchedule() {
+		CourseOffering fixed = fixedOffering();
+		when(offerings.findById(fixed.getId())).thenReturn(Optional.of(fixed));
+		when(entries.save(any(ScheduleEntry.class))).thenAnswer(invocation -> {
+			ScheduleEntry saved = invocation.getArgument(0);
+			when(entries.findBySemesterCodeOrderByDayOfWeekAscPeriodNoAsc("2026-FALL")).thenReturn(List.of(saved));
+			return saved;
+		});
+		when(offerings.findBySemesterCodeOrderByOfferingCode("2026-FALL")).thenReturn(List.of(fixed));
+		var command = new ScheduleEntryCommand("2026-FALL", fixed.getId(), null, 1, 5, 1, "ALL", 1, 20, false, null);
+
+		var saved = service.saveEntry(null, command);
+
+		assertThat(saved.locked()).isTrue();
+		assertThat(saved.teacherName()).isEqualTo("无需教师");
+		assertThat(saved.classroomId()).isNull();
+		assertThat(service.schedule("2026-FALL", "ADMIN_CLASS", "class-a")).containsExactly(saved);
+	}
+
+	@Test
+	void rejectsOverlapWithOrdinaryCourseOfSameClassWithoutStudentRoster() {
+		CourseOffering fixed = fixedOffering();
+		CourseOffering occupied = new CourseOffering();
+		occupied.setId("ordinary");
+		occupied.setAdministrativeClassId(fixed.getAdministrativeClassId());
+		ScheduleEntry existing = new ScheduleEntry();
+		existing.setOfferingId(occupied.getId());
+		existing.setWeekPattern("ALL");
+		when(offerings.findById(fixed.getId())).thenReturn(Optional.of(fixed));
+		when(offerings.findById(occupied.getId())).thenReturn(Optional.of(occupied));
+		when(entries.findOverlapping("2026-FALL", 1, 5, 5, 1, 20, null)).thenReturn(List.of(existing));
+
+		var command = new ScheduleEntryCommand("2026-FALL", fixed.getId(), null, 1, 5, 1, "ALL", 1, 20, false, null);
+		assertThatThrownBy(() -> service.saveEntry(null, command))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("教学班在相同时间已有课程");
+	}
+
+	private CourseOffering fixedOffering() {
+		CourseOffering fixed = new CourseOffering();
+		fixed.setId("fixed");
+		fixed.setSemesterCode("2026-FALL");
+		fixed.setTeacherOptional(true);
+		fixed.setCampusId("campus-a");
+		fixed.setAdministrativeClassId("class-a");
+		fixed.setCourseName("班会课");
+		return fixed;
+	}
+
 	private TeachingClassMember member(String offeringId, String studentId) {
 		TeachingClassMember value = new TeachingClassMember();
 		value.setOfferingId(offeringId);
@@ -131,6 +184,7 @@ class ClassSchedulingServiceTest {
 	void rejectsSchedulingOfferingIntoClassroomOfAnotherCampus() {
 		CourseOffering offering = new CourseOffering();
 		offering.setId("offering-campus-a");
+		offering.setSemesterCode("2026-FALL");
 		offering.setCampusId("campus-a");
 		Classroom classroom = new Classroom();
 		classroom.setId("room-campus-b");

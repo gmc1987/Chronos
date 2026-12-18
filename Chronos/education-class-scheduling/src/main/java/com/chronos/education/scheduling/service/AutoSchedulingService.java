@@ -393,7 +393,9 @@ public class AutoSchedulingService {
 		for (ScheduleEntry entry : snapshot) {
 			CourseOffering offering = currentOfferings.get(entry.getOfferingId());
 			Classroom room = currentRooms.get(entry.getClassroomId());
-			if (offering == null || room == null || !roomSuitable(offering, room)) {
+			if (offering == null || (entry.getClassroomId() == null
+					? !offering.isTeacherOptional() || !Boolean.TRUE.equals(entry.getLocked())
+					: room == null || !roomSuitable(offering, room))) {
 				throw new IllegalStateException("候选方案包含失效或不匹配的教室，请重新生成方案");
 			}
 		}
@@ -684,7 +686,7 @@ public class AutoSchedulingService {
 				throw new IllegalArgumentException("教学周规则没有实际授课周");
 			}
 			long activeWeeks = schedulingIndex.weekAware ? actualWeeks : weekMask("ALL", 1, 1);
-			if ((scopedRules.contains(offering.getId()) || schedulingIndex.weekAware)
+			if (!offering.isTeacherOptional() && (scopedRules.contains(offering.getId()) || schedulingIndex.weekAware)
 					&& result.stream()
 					.filter(entry -> offering.getId().equals(entry.getOfferingId()))
 					.filter(entry -> !"CANCELLED".equals(entry.getStatus()))
@@ -700,6 +702,11 @@ public class AutoSchedulingService {
 			List<TeacherTimeConstraint> offeringConstraints = offering.teachingTeacherIds().stream()
 					.flatMap(id -> teacherConstraints.getOrDefault(id, List.of()).stream()).toList();
 			int requiredLessons = Math.max(0, offering.getWeeklyLessons() - lockedLessons);
+			if (offering.isTeacherOptional()) {
+				scheduled += lockedLessons;
+				unscheduled += requiredLessons;
+				continue;
+			}
 			int preferredDuration = Math.max(1, localDurations.getOrDefault(offering.getId(),
 					offering.getPreferredDurationPeriods() == null ? 1
 							: offering.getPreferredDurationPeriods()));
@@ -1391,12 +1398,14 @@ public class AutoSchedulingService {
 	}
 
 	/** 当前候选方案的冲突和评分索引；添加新课时后增量更新。 */
-	private static final class SchedulingIndex {
+	private final class SchedulingIndex {
 		private final Map<String, CourseOffering> offeringById;
 		private final Map<String, Classroom> roomById;
 		private final Map<String, Set<String>> studentIds;
 		private final boolean weekAware;
 		private final boolean scopedPreferences;
+		private final Map<String, List<String>> combinedClasses = new HashMap<>();
+		private final Map<String, Long> fixedClassSlots = new HashMap<>();
 		private final Map<String, Long> roomSlots = new HashMap<>();
 		private final Map<String, Long> offeringSlots = new HashMap<>();
 		private final Map<String, Long> teacherSlots = new HashMap<>();
@@ -1450,7 +1459,12 @@ public class AutoSchedulingService {
 					: Math.max(1, entry.getDurationPeriods());
 			for (int offset = 0; offset < duration; offset++) {
 				String slot = slot(entry.getDayOfWeek(), entry.getPeriodNo() + offset);
-				roomSlots.merge(slot + "|" + entry.getClassroomId(), weeks, (a, b) -> a | b);
+				if (entry.getClassroomId() != null) {
+					roomSlots.merge(slot + "|" + entry.getClassroomId(), weeks, (a, b) -> a | b);
+				}
+				if (offering.isTeacherOptional()) {
+					fixedClassSlots.merge(slot + "|" + offering.getAdministrativeClassId(), weeks, (a, b) -> a | b);
+				}
 				offeringSlots.merge(slot + "|" + entry.getOfferingId(), weeks, (a, b) -> a | b);
 				for (String teacherId : offering.teachingTeacherIds()) {
 					teacherSlots.merge(slot + "|" + teacherId, weeks, (a, b) -> a | b);
@@ -1489,6 +1503,11 @@ public class AutoSchedulingService {
 				String slotKey = slot(slot.day(), slot.period() + offset);
 				if (occupied(roomSlots, slotKey + "|" + room.getId(), weeks)
 						|| occupied(offeringSlots, slotKey + "|" + offering.getId(), weeks)
+						|| (offering.getAdministrativeClassId() != null
+							&& occupied(fixedClassSlots, slotKey + "|" + offering.getAdministrativeClassId(), weeks))
+						|| (!fixedClassSlots.isEmpty() && "COMBINED".equals(offering.getOfferingMode())
+							&& combinedClasses.computeIfAbsent(offering.getId(), offerings::findCombinedSourceClassIds)
+								.stream().anyMatch(id -> occupied(fixedClassSlots, slotKey + "|" + id, weeks)))
 						|| occupied(teacherSlots, slotKey + "|" + offering.getTeacherId(), weeks)
 						|| (offering.getCoTeacherId() != null
 							&& occupied(teacherSlots, slotKey + "|" + offering.getCoTeacherId(), weeks))

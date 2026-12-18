@@ -52,6 +52,9 @@ public class CourseOffering extends BaseEntity {
 	@Column(name = "teaching_class_name", length = 128, nullable = false)
 	private String teachingClassName;
 
+	@Column(name = "teacher_optional", nullable = false)
+	private boolean teacherOptional;
+
 	@Column(name = "teacher_id", length = 64)
 	private String teacherId;
 
@@ -83,8 +86,22 @@ public class CourseOffering extends BaseEntity {
 	}
 
 	public String displayTeacherNames() {
+		if (teacherOptional) return "无需教师";
 		return coTeacherName == null || coTeacherName.isBlank()
 				? teacherName : teacherName + "、" + coTeacherName;
+	}
+
+	/** A fixed class period reserves its whole administrative class, including combined courses. */
+	public static boolean conflictsWithFixedPeriod(CourseOffering first, CourseOffering second,
+			java.util.function.Function<String, List<String>> combinedClasses) {
+		if (first == null || second == null || (!first.isTeacherOptional() && !second.isTeacherOptional())) {
+			return false;
+		}
+		CourseOffering fixed = first.isTeacherOptional() ? first : second;
+		CourseOffering other = first.isTeacherOptional() ? second : first;
+		String classId = fixed.getAdministrativeClassId();
+		return classId != null && (classId.equals(other.getAdministrativeClassId())
+				|| ("COMBINED".equals(other.getOfferingMode()) && combinedClasses.apply(other.getId()).contains(classId)));
 	}
 
 	@Column(name = "student_count", nullable = false)

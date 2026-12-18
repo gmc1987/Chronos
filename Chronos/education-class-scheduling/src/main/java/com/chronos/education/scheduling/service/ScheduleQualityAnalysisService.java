@@ -100,7 +100,7 @@ public class ScheduleQualityAnalysisService {
 				.stream()
 				.filter(entry -> !"CANCELLED".equals(entry.getStatus()))
 				.filter(entry -> campuses == null || (offeringById.containsKey(entry.getOfferingId())
-						&& classroomById.containsKey(entry.getClassroomId())))
+						&& (entry.getClassroomId() == null || classroomById.containsKey(entry.getClassroomId()))))
 				.toList();
 
 		List<Map<String, Object>> teacherLoads = teacherLoads(
@@ -171,7 +171,7 @@ public class ScheduleQualityAnalysisService {
 			return Boolean.TRUE.equals(policy.getBlockIncompleteOfferings());
 		}
 		return Boolean.TRUE.equals(policy.getBlockHardConflicts())
-				&& Set.of("ROOM_CONFLICT", "TEACHER_CONFLICT", "STUDENT_CONFLICT",
+				&& Set.of("ROOM_CONFLICT", "TEACHER_CONFLICT", "STUDENT_CONFLICT", "CLASS_CONFLICT",
 						"WEEK_PATTERN_MISMATCH")
 						.contains(type);
 	}
@@ -236,13 +236,17 @@ public class ScheduleQualityAnalysisService {
 						continue;
 					}
 					String slot = "星期" + left.getDayOfWeek() + " 第" + left.getPeriodNo() + "节附近";
-					if (left.getClassroomId().equals(right.getClassroomId())) {
+					if (left.getClassroomId() != null && left.getClassroomId().equals(right.getClassroomId())) {
 						addUniqueRisk(result, reported, "ROOM_CONFLICT", left.getId(), right.getId(),
 								"教室在" + slot + "存在重复占用");
 					}
 					if (leftOffering.teachingTeacherIds().stream().anyMatch(rightOffering::includesTeacher)) {
 						addUniqueRisk(result, reported, "TEACHER_CONFLICT", left.getId(), right.getId(),
 								"共同授课教师在" + slot + "存在重复授课");
+					}
+					if (CourseOffering.conflictsWithFixedPeriod(leftOffering, rightOffering, offerings::findCombinedSourceClassIds)) {
+						addUniqueRisk(result, reported, "CLASS_CONFLICT", left.getId(), right.getId(),
+								"行政班在" + slot + "存在课程冲突");
 					}
 					Set<String> sharedStudents = new HashSet<>(
 							studentsByOffering.getOrDefault(left.getOfferingId(), Set.of()));
@@ -362,6 +366,7 @@ public class ScheduleQualityAnalysisService {
 				.filter(item -> "ACTIVE".equals(item.getStatus()))
 				.toList();
 		Map<String, List<ScheduleEntry>> entriesByRoom = schedule.stream()
+				.filter(entry -> entry.getClassroomId() != null)
 				.collect(Collectors.groupingBy(ScheduleEntry::getClassroomId));
 		return classroomById.entrySet().stream().map(item -> {
 					Classroom room = item.getValue();

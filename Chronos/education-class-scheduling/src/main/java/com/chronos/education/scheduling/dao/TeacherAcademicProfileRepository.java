@@ -1,7 +1,9 @@
 package com.chronos.education.scheduling.dao;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -29,6 +31,22 @@ public interface TeacherAcademicProfileRepository extends JpaRepository<TeacherA
 			""")
 	List<TeacherAcademicProfile> findByIdInOrEmployeeIdIn(@Param("ids") List<String> ids);
 	List<TeacherAcademicProfile> findByDepartmentIdAndEnabledTrueOrderByTeacherNo(String departmentId);
+
+	@Query("""
+			select t from TeacherAcademicProfile t
+			where t.enabled = true and t.employmentStatus = 'ACTIVE' and (
+			    t.departmentId in :campuses or exists (
+			        select a.id from EmployeeAssignment a where a.employeeId = t.employeeId
+			        and a.organizationId in :campuses and a.status = 1
+			        and (a.effectiveFrom is null or a.effectiveFrom <= :date)
+			        and (a.effectiveTo is null or a.effectiveTo >= :date)
+			    ) or exists (
+			        select a.id from TeacherTeachingAssignment a where a.teacherId = t.id
+			        and a.academicTermId = :termId and a.enabled = true
+			    )
+			) order by t.teacherNo
+			""")
+	List<TeacherAcademicProfile> findSchedulingTeacherOptions(Set<String> campuses, String termId, LocalDate date);
 
 	@Query("""
 			select t from TeacherAcademicProfile t

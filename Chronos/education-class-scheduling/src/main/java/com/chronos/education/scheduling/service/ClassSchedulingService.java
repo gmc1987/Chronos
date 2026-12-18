@@ -107,16 +107,24 @@ public class ClassSchedulingService {
 					|| !java.util.Objects.equals(value.getCampusId(), command.getCampusId()))) {
 			throw new IllegalArgumentException("开课计划生成的任务不能变更学期、机构、行政班或课程");
 		}
-		String coTeacherId = command.getCoTeacherId() == null ? value.getCoTeacherId()
+		String coTeacherId = command.isTeacherOptional() ? null
+				: command.getCoTeacherId() == null ? value.getCoTeacherId()
 				: command.getCoTeacherId().isBlank() ? null : command.getCoTeacherId().trim();
-		if (command.getTeacherId().trim().equals(coTeacherId)) {
+		if (coTeacherId != null && coTeacherId.equals(command.getTeacherId().trim())) {
 			throw new IllegalArgumentException("主讲教师和协同教师不能是同一人");
 		}
 		if (value.getCoTeacherId() != null && (!value.getSemesterCode().equals(command.getSemesterCode().trim())
 				|| !java.util.Objects.equals(value.getCampusId(), command.getCampusId()))) {
 			throw new IllegalArgumentException("共同授课任务不能直接变更学期或校区，请重新创建教学任务");
 		}
-		boolean teachingTeamChanged = !java.util.Objects.equals(coTeacherId, value.getCoTeacherId())
+		boolean fixedScopeChanged = value.isTeacherOptional() != command.isTeacherOptional()
+				|| value.isTeacherOptional() && (!java.util.Objects.equals(value.getAdministrativeClassId(), command.getAdministrativeClassId())
+					|| !java.util.Objects.equals(value.getCampusId(), command.getCampusId())
+					|| !java.util.Objects.equals(value.getSemesterCode(), command.getSemesterCode()));
+		if (command.isTeacherOptional() && ("COMBINED".equals(value.getOfferingMode()) || value.getTermCoursePlanId() != null)) {
+			throw new IllegalArgumentException("请为行政班单独建立无需教师的教学任务");
+		}
+		boolean teachingTeamChanged = fixedScopeChanged || !java.util.Objects.equals(coTeacherId, value.getCoTeacherId())
 				|| coTeacherId != null && !command.getTeacherId().trim().equals(value.getTeacherId());
 		if (id != null && teachingTeamChanged && (entries.countByOfferingId(id) > 0
 				|| versionService.latestPublishedEntries(value.getSemesterCode()).stream()
@@ -128,12 +136,13 @@ public class ClassSchedulingService {
 		value.setCourseCode(command.getCourseCode().trim());
 		value.setCourseName(command.getCourseName().trim());
 		value.setTeachingClassName(command.getTeachingClassName().trim());
-		if (command.getCoTeacherId() != null) {
+		if (command.getCoTeacherId() != null || command.isTeacherOptional()) {
 			value.setCoTeacherId(coTeacherId);
 			value.setCoTeacherName(coTeacherId == null ? null : required(command.getCoTeacherName(), "协同教师姓名"));
 		}
-		value.setTeacherId(command.getTeacherId().trim());
-		value.setTeacherName(command.getTeacherName().trim());
+		value.setTeacherOptional(command.isTeacherOptional());
+		value.setTeacherId(command.isTeacherOptional() ? null : command.getTeacherId().trim());
+		value.setTeacherName(command.isTeacherOptional() ? "无需教师" : command.getTeacherName().trim());
 		value.setStudentCount(command.getStudentCount());
 		value.setWeeklyLessons(command.getWeeklyLessons());
 		value.setPreferredDurationPeriods(command.getPreferredDurationPeriods() == null
@@ -146,6 +155,62 @@ public class ClassSchedulingService {
 		value.setAdministrativeClassId(command.getAdministrativeClassId());
 		value.setStatus(command.getStatus() == null ? "ACTIVE" : command.getStatus());
 		return offerings.save(value);
+	}
+
+	@Transactional
+	public List<ScheduleEntryView> createFixedClassPeriods(
+			com.chronos.education.scheduling.model.FixedClassPeriodCommand command,
+			com.chronos.education.scheduling.model.CourseCatalog course, Set<String> campuses) {
+		String semester = required(command.semesterCode(), "学期编码");
+		resourceLock.lockSemester(semester);
+		List<ScheduleEntryView> created = new java.util.ArrayList<>();
+		Map<String, ScheduleEntry> scheduledByOffering = entries.findBySemesterCodeOrderByDayOfWeekAscPeriodNoAsc(semester)
+				.stream().filter(entry -> !"CANCELLED".equals(entry.getStatus()))
+				.collect(Collectors.toMap(ScheduleEntry::getOfferingId, entry -> entry, (first, second) -> first));
+		for (String classId : new java.util.LinkedHashSet<>(command.classIds())) {
+			var administrativeClass = administrativeClasses.findById(classId)
+					.orElseThrow(() -> new IllegalArgumentException("行政班不存在"));
+			if (!campuses.contains(administrativeClass.getCampusId()) || !"ACTIVE".equals(administrativeClass.getStatus())) {
+				throw new IllegalArgumentException("行政班不属于本次排课范围或未启用");
+			}
+			String code = "FIX-" + java.util.UUID.nameUUIDFromBytes(
+					(classId + ":" + course.getId()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			CourseOffering offering = offerings.findBySemesterCodeAndOfferingCode(semester, code).orElseGet(() -> {
+				CourseOffering draft = new CourseOffering();
+				draft.setSemesterCode(semester);
+				draft.setOfferingCode(code);
+				draft.setCourseCode(course.getCourseCode());
+				draft.setCourseName(course.getCourseName());
+				String name = administrativeClass.getClassName() + "-" + course.getCourseName();
+				draft.setTeachingClassName(name.substring(0, Math.min(name.length(), 128)));
+				draft.setTeacherOptional(true);
+				draft.setCampusId(administrativeClass.getCampusId());
+				draft.setAdministrativeClassId(classId);
+				draft.setStudentCount(Math.toIntExact(students.findByAdministrativeClassId(classId).stream()
+						.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus()))
+						.count()));
+				draft.setWeeklyLessons(1);
+				return saveOffering(null, draft);
+			});
+			if (!offering.isTeacherOptional() || !classId.equals(offering.getAdministrativeClassId())) {
+				throw new IllegalStateException("固定教学任务编码已被占用");
+			}
+			var existing = scheduledByOffering.get(offering.getId());
+			if (existing != null) {
+				if (java.util.Objects.equals(existing.getDayOfWeek(), command.dayOfWeek())
+						&& java.util.Objects.equals(existing.getPeriodNo(), command.periodNo())
+						&& java.util.Objects.equals(existing.getStartWeek(), command.startWeek())
+						&& java.util.Objects.equals(existing.getEndWeek(), command.endWeek())
+						&& existing.getClassroomId() == null) {
+					created.add(view(existing));
+					continue;
+				}
+				throw new IllegalStateException(administrativeClass.getClassName() + "已存在同课程固定排课，请在周课表调整");
+			}
+			created.add(saveEntry(null, new ScheduleEntryCommand(semester, offering.getId(), null,
+					command.dayOfWeek(), command.periodNo(), 1, "ALL", command.startWeek(), command.endWeek(), true, null)));
+		}
+		return created;
 	}
 
 	@Transactional
@@ -261,7 +326,7 @@ public class ClassSchedulingService {
 			default -> item -> permittedOfferingIds.contains(item.getOfferingId());
 		};
 		Map<String, Classroom> classroomById = classrooms.findAllById(
-				semesterEntries.stream().map(ScheduleEntry::getClassroomId).collect(Collectors.toSet()))
+				semesterEntries.stream().map(ScheduleEntry::getClassroomId).filter(java.util.Objects::nonNull).collect(Collectors.toSet()))
 				.stream()
 				.collect(Collectors.toMap(Classroom::getId, item -> item));
 
@@ -285,36 +350,50 @@ public class ClassSchedulingService {
 		if (!CourseOffering.isSchedulingOffering(offering.getStatus())) {
 			throw new IllegalArgumentException("此教学班未用于走班排课");
 		}
-		Classroom classroom = classrooms.findById(command.classroomId())
+		if (!command.semesterCode().trim().equals(offering.getSemesterCode())) {
+			throw new IllegalArgumentException("教学任务不属于当前学期");
+		}
+		String roomId = command.classroomId() == null || command.classroomId().isBlank() ? null : command.classroomId();
+		if (roomId == null && (!offering.isTeacherOptional()
+				|| offering.getRequiredRoomType() != null && !offering.getRequiredRoomType().isBlank()
+				|| offering.getRequiredEquipmentCodes() != null && !offering.getRequiredEquipmentCodes().isBlank())) {
+			throw new IllegalArgumentException("请为教学任务选择教室");
+		}
+		Classroom classroom = roomId == null ? null : classrooms.findById(roomId)
 				.orElseThrow(() -> new IllegalArgumentException("教室不存在"));
-		if (campusMismatch(offering, classroom)) {
-			throw new IllegalArgumentException("教学任务和教室必须属于同一校区");
-		}
-		if (!classroom.allowsScheduling()) {
-			throw new IllegalStateException("该场地未启用或未开放排课");
-		}
-		if (classroom.getCapacity() < offering.getStudentCount()) {
-			throw new IllegalStateException("教室容量小于教学班人数");
-		}
-		if (offering.getRequiredRoomType() != null
-				&& !offering.getRequiredRoomType().isBlank()
-				&& !offering.getRequiredRoomType().equals(classroom.getRoomType())) {
-			throw new IllegalStateException("教室类型不满足教学任务要求");
-		}
-		if (!containsAllCodes(classroom.getEquipmentCodes(), offering.getRequiredEquipmentCodes())) {
-			throw new IllegalStateException("教室设备不满足教学任务要求");
+		if (classroom != null) {
+			if (campusMismatch(offering, classroom)) {
+				throw new IllegalArgumentException("教学任务和教室必须属于同一校区");
+			}
+			if (!classroom.allowsScheduling()) {
+				throw new IllegalStateException("该场地未启用或未开放排课");
+			}
+			if (offering.getStudentCount() < 1) {
+				throw new IllegalStateException("请先填写教学班人数，再指定教室");
+			}
+			if (classroom.getCapacity() < offering.getStudentCount()) {
+				throw new IllegalStateException("教室容量小于教学班人数");
+			}
+			if (offering.getRequiredRoomType() != null
+					&& !offering.getRequiredRoomType().isBlank()
+					&& !offering.getRequiredRoomType().equals(classroom.getRoomType())) {
+				throw new IllegalStateException("教室类型不满足教学任务要求");
+			}
+			if (!containsAllCodes(classroom.getEquipmentCodes(), offering.getRequiredEquipmentCodes())) {
+				throw new IllegalStateException("教室设备不满足教学任务要求");
+			}
 		}
 		int duration = command.durationPeriods() == null ? 1 : command.durationPeriods();
 		academicCalendar.validateSchedulingSlot(
 				command.semesterCode(),
-				classroom.getCampusId(),
+				classroom == null ? offering.getCampusId() : classroom.getCampusId(),
 				command.periodNo(),
 				duration);
-		boolean roomUnavailable = unavailableSlots
+		boolean roomUnavailable = roomId != null && unavailableSlots
 				.findBySemesterCodeOrderByClassroomIdAscDayOfWeekAscStartPeriodAsc(command.semesterCode())
 				.stream()
 				.filter(item -> "ACTIVE".equals(item.getStatus()))
-				.filter(item -> command.classroomId().equals(item.getClassroomId()))
+				.filter(item -> roomId.equals(item.getClassroomId()))
 				.anyMatch(item -> command.dayOfWeek().equals(item.getDayOfWeek())
 						&& command.periodNo() <= item.getEndPeriod()
 						&& command.periodNo() + duration - 1 >= item.getStartPeriod());
@@ -342,10 +421,11 @@ public class ClassSchedulingService {
 				id);
 		Set<String> targetStudentIds = enrolledStudentIds(command.offeringId());
 		// 已发布考试反向占用具体日期资源，不能再通过新增周课表绕过发布检查。
-		for (String teacherId : offering.teachingTeacherIds()) {
+		List<String> teacherIds = offering.teachingTeacherIds();
+		for (String teacherId : teacherIds.isEmpty() ? java.util.Collections.<String>singletonList(null) : teacherIds) {
 			examReservations.assertWeeklyCourseAvailable(
 					command.semesterCode(),
-					classroom.getCampusId(),
+					classroom == null ? offering.getCampusId() : classroom.getCampusId(),
 					command.dayOfWeek(),
 					command.periodNo(),
 					duration,
@@ -361,10 +441,10 @@ public class ClassSchedulingService {
 				continue;
 			}
 			CourseOffering occupied = offerings.findById(existing.getOfferingId()).orElse(null);
-			if (existing.getClassroomId().equals(command.classroomId())) {
+			if (roomId != null && roomId.equals(existing.getClassroomId())) {
 				throw new IllegalStateException("排课冲突：该时间段教室已被占用");
 			}
-			if (existing.getOfferingId().equals(command.offeringId())) {
+			if (existing.getOfferingId().equals(command.offeringId()) || CourseOffering.conflictsWithFixedPeriod(offering, occupied, offerings::findCombinedSourceClassIds)) {
 				throw new IllegalStateException("排课冲突：该教学班在相同时间已有课程");
 			}
 			if (occupied != null && offering.teachingTeacherIds().stream().anyMatch(occupied::includesTeacher)) {
@@ -389,14 +469,14 @@ public class ClassSchedulingService {
 		}
 		value.setSemesterCode(command.semesterCode().trim());
 		value.setOfferingId(command.offeringId());
-		value.setClassroomId(command.classroomId());
+		value.setClassroomId(roomId);
 		value.setDayOfWeek(command.dayOfWeek());
 		value.setPeriodNo(command.periodNo());
 		value.setDurationPeriods(duration);
 		value.setWeekPattern(weekPattern);
 		value.setStartWeek(command.startWeek());
 		value.setEndWeek(command.endWeek());
-		value.setLocked(Boolean.TRUE.equals(command.locked()));
+		value.setLocked(offering.isTeacherOptional() || Boolean.TRUE.equals(command.locked()));
 		return view(entries.save(value));
 	}
 
@@ -491,8 +571,9 @@ public class ClassSchedulingService {
 
 	private ScheduleEntryView view(ScheduleEntry entry) {
 		CourseOffering offering = offerings.findById(entry.getOfferingId()).orElseThrow();
-		Classroom classroom = classrooms.findById(entry.getClassroomId()).orElseThrow();
-		return view(entry, Map.of(offering.getId(), offering), Map.of(classroom.getId(), classroom));
+		Map<String, Classroom> rooms = entry.getClassroomId() == null ? Map.of()
+				: Map.of(entry.getClassroomId(), classrooms.findById(entry.getClassroomId()).orElseThrow());
+		return view(entry, Map.of(offering.getId(), offering), rooms);
 	}
 
 	private ScheduleEntryView view(
@@ -500,8 +581,8 @@ public class ClassSchedulingService {
 			Map<String, CourseOffering> offeringById,
 			Map<String, Classroom> classroomById) {
 		CourseOffering offering = offeringById.get(entry.getOfferingId());
-		Classroom classroom = classroomById.get(entry.getClassroomId());
-		if (offering == null || classroom == null) {
+		Classroom classroom = entry.getClassroomId() == null ? null : classroomById.get(entry.getClassroomId());
+		if (offering == null || entry.getClassroomId() != null && classroom == null) {
 			throw new IllegalStateException("课表关联的教学任务或教室不存在");
 		}
 		return new ScheduleEntryView(
@@ -512,8 +593,8 @@ public class ClassSchedulingService {
 				offering.getCourseName(),
 				offering.getTeachingClassName(),
 				offering.displayTeacherNames(),
-				classroom.getId(),
-				classroom.getRoomName(),
+				entry.getClassroomId(),
+				classroom == null ? "" : classroom.getRoomName(),
 				entry.getDayOfWeek(),
 				entry.getPeriodNo(),
 				entry.getDurationPeriods(),
@@ -538,23 +619,31 @@ public class ClassSchedulingService {
 			case "TEACHING_CLASS" -> offeringById.containsKey(targetId)
 					? Set.of(targetId)
 					: Set.of();
-			case "STUDENT" -> teachingClassMembers
-					.findByStudentIdAndEnrollmentStatus(targetId, "ENROLLED")
-					.stream()
-					.map(item -> item.getOfferingId())
-					.collect(Collectors.toSet());
+			case "STUDENT" -> {
+				Set<String> result = teachingClassMembers.findByStudentIdAndEnrollmentStatus(targetId, "ENROLLED")
+						.stream().map(member -> member.getOfferingId()).collect(Collectors.toSet());
+				students.findById(targetId)
+						.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus()))
+						.map(student -> student.getAdministrativeClassId())
+						.ifPresent(classId -> offeringById.values().stream()
+								.filter(CourseOffering::isTeacherOptional)
+								.filter(offering -> classId.equals(offering.getAdministrativeClassId()))
+								.forEach(offering -> result.add(offering.getId())));
+				yield result;
+			}
 			case "ADMIN_CLASS" -> {
 				List<String> studentIds = students.findByAdministrativeClassId(targetId)
 						.stream()
 						.map(item -> item.getId())
 						.toList();
-				yield studentIds.isEmpty()
-						? Set.of()
-						: teachingClassMembers
-								.findByStudentIdInAndEnrollmentStatus(studentIds, "ENROLLED")
-								.stream()
-								.map(item -> item.getOfferingId())
-								.collect(Collectors.toSet());
+				Set<String> result = offeringById.values().stream()
+						.filter(item -> targetId.equals(item.getAdministrativeClassId()))
+						.map(CourseOffering::getId).collect(Collectors.toSet());
+				if (!studentIds.isEmpty()) {
+					teachingClassMembers.findByStudentIdInAndEnrollmentStatus(studentIds, "ENROLLED")
+							.forEach(member -> result.add(member.getOfferingId()));
+				}
+				yield result;
 			}
 			default -> throw new IllegalArgumentException("不支持的课表维度：" + dimension);
 		};
@@ -593,9 +682,21 @@ public class ClassSchedulingService {
 		required(value.getCourseCode(), "课程编码");
 		required(value.getCourseName(), "课程名称");
 		required(value.getTeachingClassName(), "教学班名称");
-		required(value.getTeacherId(), "教师");
-		required(value.getTeacherName(), "教师姓名");
-		positive(value.getStudentCount(), "学生人数");
+		if (value.isTeacherOptional()) {
+			required(value.getAdministrativeClassId(), "无需教师课程的来源行政班");
+			required(value.getCampusId(), "所属校区");
+			if ((value.getTeacherId() != null && !value.getTeacherId().isBlank())
+					|| (value.getCoTeacherId() != null && !value.getCoTeacherId().isBlank())) {
+				throw new IllegalArgumentException("无需教师课程不能同时指定教师");
+			}
+		} else {
+			required(value.getTeacherId(), "教师");
+			required(value.getTeacherName(), "教师姓名");
+		}
+		// Fixed periods without a room can reserve a class before the student list is available.
+		if (!value.isTeacherOptional() || !Integer.valueOf(0).equals(value.getStudentCount())) {
+			positive(value.getStudentCount(), "学生人数");
+		}
 		positive(value.getWeeklyLessons(), "周课时");
 		positive(value.getPreferredDurationPeriods() == null ? 1 : value.getPreferredDurationPeriods(), "连堂节数");
 		if (value.getWeekPattern() != null
@@ -616,7 +717,6 @@ public class ClassSchedulingService {
 	private void validateEntry(ScheduleEntryCommand value) {
 		required(value.semesterCode(), "学期编码");
 		required(value.offeringId(), "教学任务");
-		required(value.classroomId(), "教室");
 		if (value.dayOfWeek() == null || value.dayOfWeek() < 1 || value.dayOfWeek() > 7) {
 			throw new IllegalArgumentException("星期必须在 1 到 7 之间");
 		}

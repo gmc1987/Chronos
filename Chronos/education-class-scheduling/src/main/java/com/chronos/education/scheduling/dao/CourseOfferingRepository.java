@@ -20,6 +20,11 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
 			""")
 	long countTeachingOfferings(@Param("teacherId") String teacherId);
 
+	@Query("select source.administrativeClassId from CombinedOfferingSourceClass source where source.offeringId = :offeringId")
+	List<String> findCombinedSourceClassIds(@Param("offeringId") String offeringId);
+
+	Optional<CourseOffering> findBySemesterCodeAndOfferingCode(String semesterCode, String offeringCode);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select offering from CourseOffering offering where offering.id = :id")
 	Optional<CourseOffering> findForCombinedUpdate(@Param("id") String id);
@@ -36,6 +41,8 @@ public interface CourseOfferingRepository extends JpaRepository<CourseOffering, 
 			order by offering.offeringCode
 			""")
 	List<CourseOffering> findTeachingOfferingsOrderByOfferingCode(@Param("teacherId") String teacherId);
+	List<CourseOffering> findByAdministrativeClassIdAndTeacherOptionalTrueAndStatus(
+			String administrativeClassId, String status);
 	List<CourseOffering> findByAdministrativeClassIdAndSemesterCodeAndStatus(
 			String administrativeClassId, String semesterCode, String status);
 	@Query("select co from CourseOffering co where co.semesterCode = :semesterCode and co.status not in ('GRADE_ONLY', 'TEACHING_RESOURCE_ONLY', 'HOMEWORK_ONLY', 'ENROLLMENT_ONLY') order by co.offeringCode")
