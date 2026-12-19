@@ -16,6 +16,7 @@ import com.chronos.education.scheduling.dao.ClassroomRepository;
 import com.chronos.education.scheduling.dao.AdministrativeClassRepository;
 import com.chronos.education.scheduling.dao.ClassroomUnavailableSlotRepository;
 import com.chronos.education.scheduling.dao.CourseOfferingRepository;
+import com.chronos.education.scheduling.dao.CourseCatalogRepository;
 import com.chronos.education.scheduling.dao.ScheduleEntryRepository;
 import com.chronos.education.scheduling.dao.StudentProfileRepository;
 import com.chronos.education.scheduling.dao.TeacherTimeConstraintRepository;
@@ -42,6 +43,8 @@ public class ClassSchedulingService {
 	private final ExamResourceReservationService examReservations;
 	private final EducationResourceTransactionLock resourceLock;
 	private final SchedulePlanVersionService versionService;
+	private final SchedulePolicyService schedulePolicies;
+	private final CourseCatalogRepository courseCatalog;
 
 	public ClassSchedulingService(
 			CourseOfferingRepository offerings,
@@ -55,7 +58,8 @@ public class ClassSchedulingService {
 			AcademicCalendarService academicCalendar,
 			ExamResourceReservationService examReservations,
 			EducationResourceTransactionLock resourceLock,
-			SchedulePlanVersionService versionService) {
+			SchedulePlanVersionService versionService, SchedulePolicyService schedulePolicies,
+			CourseCatalogRepository courseCatalog) {
 		this.offerings = offerings;
 		this.administrativeClasses = administrativeClasses;
 		this.classrooms = classrooms;
@@ -68,6 +72,8 @@ public class ClassSchedulingService {
 		this.examReservations = examReservations;
 		this.resourceLock = resourceLock;
 		this.versionService = versionService;
+		this.schedulePolicies = schedulePolicies;
+		this.courseCatalog = courseCatalog;
 	}
 
 	@Transactional(readOnly = true)
@@ -163,38 +169,24 @@ public class ClassSchedulingService {
 			com.chronos.education.scheduling.model.CourseCatalog course, Set<String> campuses) {
 		String semester = required(command.semesterCode(), "学期编码");
 		resourceLock.lockSemester(semester);
+		// 全校模式使用学期的服务端机构范围，避免受前端班级列表和手选上限影响。
+		var classes = command.allClasses()
+				? administrativeClasses.findByCampusIdInAndStatusOrderByClassCodeAsc(campuses, "ACTIVE")
+				: command.classIds().stream().distinct().map(classId -> administrativeClasses.findById(classId)
+						.orElseThrow(() -> new IllegalArgumentException("行政班不存在"))).toList();
+		if (classes.isEmpty()) {
+			throw new IllegalArgumentException("当前机构没有可排课的启用行政班");
+		}
 		List<ScheduleEntryView> created = new java.util.ArrayList<>();
 		Map<String, ScheduleEntry> scheduledByOffering = entries.findBySemesterCodeOrderByDayOfWeekAscPeriodNoAsc(semester)
 				.stream().filter(entry -> !"CANCELLED".equals(entry.getStatus()))
 				.collect(Collectors.toMap(ScheduleEntry::getOfferingId, entry -> entry, (first, second) -> first));
-		for (String classId : new java.util.LinkedHashSet<>(command.classIds())) {
-			var administrativeClass = administrativeClasses.findById(classId)
-					.orElseThrow(() -> new IllegalArgumentException("行政班不存在"));
+		for (var administrativeClass : classes) {
+			String classId = administrativeClass.getId();
 			if (!campuses.contains(administrativeClass.getCampusId()) || !"ACTIVE".equals(administrativeClass.getStatus())) {
 				throw new IllegalArgumentException("行政班不属于本次排课范围或未启用");
 			}
-			String code = "FIX-" + java.util.UUID.nameUUIDFromBytes(
-					(classId + ":" + course.getId()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-			CourseOffering offering = offerings.findBySemesterCodeAndOfferingCode(semester, code).orElseGet(() -> {
-				CourseOffering draft = new CourseOffering();
-				draft.setSemesterCode(semester);
-				draft.setOfferingCode(code);
-				draft.setCourseCode(course.getCourseCode());
-				draft.setCourseName(course.getCourseName());
-				String name = administrativeClass.getClassName() + "-" + course.getCourseName();
-				draft.setTeachingClassName(name.substring(0, Math.min(name.length(), 128)));
-				draft.setTeacherOptional(true);
-				draft.setCampusId(administrativeClass.getCampusId());
-				draft.setAdministrativeClassId(classId);
-				draft.setStudentCount(Math.toIntExact(students.findByAdministrativeClassId(classId).stream()
-						.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus()))
-						.count()));
-				draft.setWeeklyLessons(1);
-				return saveOffering(null, draft);
-			});
-			if (!offering.isTeacherOptional() || !classId.equals(offering.getAdministrativeClassId())) {
-				throw new IllegalStateException("固定教学任务编码已被占用");
-			}
+			CourseOffering offering = fixedOffering(semester, course, administrativeClass);
 			var existing = scheduledByOffering.get(offering.getId());
 			if (existing != null) {
 				if (java.util.Objects.equals(existing.getDayOfWeek(), command.dayOfWeek())
@@ -211,6 +203,96 @@ public class ClassSchedulingService {
 					command.dayOfWeek(), command.periodNo(), 1, "ALL", command.startWeek(), command.endWeek(), true, null)));
 		}
 		return created;
+	}
+
+	public void lockFixedActivityRules(String semesterCode) {
+		resourceLock.lockSemester(semesterCode);
+	}
+
+	public void assertActivitySlot(String semesterCode, CourseOffering offering, int day, int period, int duration) {
+		if (!schedulePolicies.resolve(semesterCode).permits(offering, day, period, duration)) {
+			throw new IllegalStateException("该节次已保留给学校固定活动");
+		}
+	}
+
+	private CourseOffering fixedOffering(String semester,
+			com.chronos.education.scheduling.model.CourseCatalog course,
+			com.chronos.education.scheduling.model.AdministrativeClass administrativeClass) {
+		String classId = administrativeClass.getId();
+		String code = "FIX-" + java.util.UUID.nameUUIDFromBytes(
+				(classId + ":" + course.getId()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		CourseOffering offering = offerings.findBySemesterCodeAndOfferingCode(semester, code).orElseGet(() -> {
+			CourseOffering draft = new CourseOffering();
+			draft.setSemesterCode(semester);
+			draft.setOfferingCode(code);
+			draft.setCourseCode(course.getCourseCode());
+			draft.setCourseName(course.getCourseName());
+			String name = administrativeClass.getClassName() + "-" + course.getCourseName();
+			draft.setTeachingClassName(name.substring(0, Math.min(name.length(), 128)));
+			draft.setTeacherOptional(true);
+			draft.setCampusId(administrativeClass.getCampusId());
+			draft.setAdministrativeClassId(classId);
+			draft.setStudentCount(Math.toIntExact(students.findByAdministrativeClassId(classId).stream()
+					.filter(student -> "ACTIVE".equals(student.getEnrollmentStatus()))
+					.count()));
+			draft.setWeeklyLessons(1);
+			return saveOffering(null, draft);
+		});
+		if (!offering.isTeacherOptional() || !classId.equals(offering.getAdministrativeClassId())) {
+			throw new IllegalStateException("固定教学任务编码已被占用");
+		}
+		return offering;
+	}
+
+	/** Prepare locked activities for candidate generation without writing schedule entries. */
+	List<ScheduleEntry> candidateActivityBaseline(com.chronos.education.scheduling.model.AcademicTerm term,
+			Set<String> campuses, com.chronos.education.scheduling.model.SchedulePolicy policy,
+			List<ScheduleEntry> baseline) {
+		String semester = term.getTermCode();
+		var classes = administrativeClasses.findByCampusIdInAndStatusOrderByClassCodeAsc(campuses, "ACTIVE");
+		if (classes.isEmpty()) {
+			throw new IllegalStateException("当前学校没有启用的行政班，无法安排全校固定活动");
+		}
+		Map<String, ScheduleEntry> activityByOffering = new java.util.LinkedHashMap<>();
+		var existingByOffering = baseline.stream().filter(entry -> !"CANCELLED".equals(entry.getStatus()))
+				.collect(Collectors.groupingBy(ScheduleEntry::getOfferingId));
+		for (var slot : policy.getActivitySlots()) {
+			var course = courseCatalog.findById(slot.courseId())
+					.filter(value -> Boolean.TRUE.equals(value.getEnabled()))
+					.filter(value -> java.util.Objects.equals(slot.courseCode(), value.getCourseCode()))
+					.filter(value -> value.getOrganizationId() == null || campuses.contains(value.getOrganizationId()))
+					.orElseThrow(() -> new IllegalStateException("固定活动课程已停用或发生变化，请重新保存规则"));
+			for (var administrativeClass : classes) {
+				academicCalendar.validateSchedulingSlot(semester, administrativeClass.getCampusId(), slot.periodNo(), 1);
+				var offering = fixedOffering(semester, course, administrativeClass);
+				var existing = existingByOffering.getOrDefault(offering.getId(), List.of());
+				if (existing.size() > 1) {
+					throw new IllegalStateException(administrativeClass.getClassName() + "有多条同课程固定课，请先核对周课表");
+				}
+				var activity = new ScheduleEntry();
+				if (!existing.isEmpty()) {
+					var old = existing.getFirst();
+					activity.setId(old.getId());
+					activity.setClassroomId(old.getClassroomId());
+					activity.setRecordVersion(old.getRecordVersion());
+				}
+				activity.setSemesterCode(semester);
+				activity.setOfferingId(offering.getId());
+				activity.setDayOfWeek(slot.dayOfWeek());
+				activity.setPeriodNo(slot.periodNo());
+				activity.setDurationPeriods(1);
+				activity.setStartWeek(1);
+				activity.setEndWeek(term.getWeekCount());
+				activity.setWeekPattern("ALL");
+				activity.setLocked(true);
+				activityByOffering.put(offering.getId(), activity);
+			}
+		}
+		List<ScheduleEntry> result = baseline.stream()
+				.filter(entry -> "CANCELLED".equals(entry.getStatus()) || !activityByOffering.containsKey(entry.getOfferingId()))
+				.collect(Collectors.toCollection(java.util.ArrayList::new));
+		result.addAll(activityByOffering.values());
+		return result;
 	}
 
 	@Transactional
@@ -384,6 +466,7 @@ public class ClassSchedulingService {
 			}
 		}
 		int duration = command.durationPeriods() == null ? 1 : command.durationPeriods();
+		assertActivitySlot(command.semesterCode(), offering, command.dayOfWeek(), command.periodNo(), duration);
 		academicCalendar.validateSchedulingSlot(
 				command.semesterCode(),
 				classroom == null ? offering.getCampusId() : classroom.getCampusId(),

@@ -109,6 +109,17 @@ class SchedulingAgentPlanValidatorTest {
 						new SchedulingAiSlotRule("TEACHER", "teacher-1", "张老师", 3, 1, multiple)));
 		assertThatThrownBy(() -> validator.parameters(incomplete, "admin"))
 				.isInstanceOf(IllegalStateException.class).hasMessageContaining("完整覆盖");
+		offering.setCourseCode("BIO");
+		String allOrdinary = "周一第5节和第6节禁止安排普通课";
+		var broaderPlan = new SchedulingAiPlan(1, "SCHEDULE_REQUIREMENTS_V1",
+				"2026-2027-1", "GLOBAL", Set.of(), 1, List.of(), List.of(), List.of(),
+				List.of(), List.of(), List.of(), List.of(), List.of(),
+				List.of(new SchedulingAiSlotRule("COURSE", "BIO", "生物实验", 2, 1,
+								"生物实验周二第1节不能排课"),
+						new SchedulingAiSlotRule("ALL_ORDINARY", "*", "全部普通课程", 1, 5, allOrdinary),
+						new SchedulingAiSlotRule("ALL_ORDINARY", "*", "全部普通课程", 1, 6, allOrdinary)));
+		assertThat(validator.parameters(broaderPlan, "admin").constraints().slotExclusions()).hasSize(3);
+		assertThat(SchedulingAiRuleCatalog.freeze(broaderPlan)).hasSize(2);
 		teacher.setEnabled(false);
 		assertThatThrownBy(() -> validator.parameters(plan, "admin"))
 				.isInstanceOf(IllegalStateException.class)

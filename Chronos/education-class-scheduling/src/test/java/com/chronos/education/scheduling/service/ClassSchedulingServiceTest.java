@@ -3,9 +3,14 @@ package com.chronos.education.scheduling.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.chronos.education.scheduling.dao.AdministrativeClassRepository;
 import com.chronos.education.scheduling.dao.ClassroomRepository;
 import com.chronos.education.scheduling.dao.ClassroomUnavailableSlotRepository;
 import com.chronos.education.scheduling.dao.CourseOfferingRepository;
@@ -13,13 +18,17 @@ import com.chronos.education.scheduling.dao.ScheduleEntryRepository;
 import com.chronos.education.scheduling.dao.StudentProfileRepository;
 import com.chronos.education.scheduling.dao.TeacherTimeConstraintRepository;
 import com.chronos.education.scheduling.dao.TeachingClassMemberRepository;
+import com.chronos.education.scheduling.model.AdministrativeClass;
 import com.chronos.education.scheduling.model.Classroom;
+import com.chronos.education.scheduling.model.CourseCatalog;
+import com.chronos.education.scheduling.model.FixedClassPeriodCommand;
 import com.chronos.education.scheduling.model.CourseOffering;
 import com.chronos.education.scheduling.model.ScheduleEntryCommand;
 import com.chronos.education.scheduling.model.ScheduleEntry;
 import com.chronos.education.scheduling.model.TeachingClassMember;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,6 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ClassSchedulingServiceTest {
 	private CourseOfferingRepository offerings;
+	private AdministrativeClassRepository administrativeClasses;
 	private ClassroomRepository classrooms;
 	private ScheduleEntryRepository entries;
 	private TeachingClassMemberRepository members;
@@ -35,12 +45,15 @@ class ClassSchedulingServiceTest {
 	@BeforeEach
 	void setUp() {
 		offerings = mock(CourseOfferingRepository.class);
+		administrativeClasses = mock(AdministrativeClassRepository.class);
 		classrooms = mock(ClassroomRepository.class);
 		entries = mock(ScheduleEntryRepository.class);
 		members = mock(TeachingClassMemberRepository.class);
+		SchedulePolicyService policies = mock(SchedulePolicyService.class);
+		when(policies.resolve(anyString())).thenReturn(new com.chronos.education.scheduling.model.SchedulePolicy());
 		service = new ClassSchedulingService(
 				offerings,
-				mock(com.chronos.education.scheduling.dao.AdministrativeClassRepository.class),
+				administrativeClasses,
 				classrooms,
 				mock(ClassroomUnavailableSlotRepository.class),
 				entries,
@@ -50,7 +63,8 @@ class ClassSchedulingServiceTest {
 				mock(AcademicCalendarService.class),
 				mock(ExamResourceReservationService.class),
 				mock(EducationResourceTransactionLock.class),
-				mock(SchedulePlanVersionService.class));
+				mock(SchedulePlanVersionService.class), policies,
+				mock(com.chronos.education.scheduling.dao.CourseCatalogRepository.class));
 	}
 
 	@Test
@@ -140,6 +154,64 @@ class ClassSchedulingServiceTest {
 		assertThat(saved.teacherName()).isEqualTo("无需教师");
 		assertThat(saved.classroomId()).isNull();
 		assertThat(service.schedule("2026-FALL", "ADMIN_CLASS", "class-a")).containsExactly(saved);
+	}
+
+	@Test
+	void reservedActivitySlotsRejectOrdinaryLessonsAndWrongFixedCourses() {
+		var policy = new com.chronos.education.scheduling.model.SchedulePolicy();
+		policy.setActivitySlots(List.of(new com.chronos.education.scheduling.model.SchedulePolicy.ActivitySlot(
+				1, 5, "meeting", "CLASS-MEETING")));
+		var ordinary = new CourseOffering();
+		var fixed = fixedOffering();
+		fixed.setCourseCode("CLASS-MEETING");
+		assertThat(policy.permits(ordinary, 1, 4, 2)).isFalse();
+		assertThat(policy.permits(ordinary, 2, 5, 1)).isTrue();
+		assertThat(policy.permits(fixed, 1, 5, 1)).isTrue();
+		fixed.setCourseCode("LABOR");
+		assertThat(policy.permits(fixed, 1, 5, 1)).isFalse();
+	}
+
+	@Test
+	void wholeSchoolFixedPeriodUsesActiveClassesFromTheServerSideCampusScope() {
+		var scope = Set.of("school-a", "campus-a");
+		var coursesById = new java.util.HashMap<String, CourseOffering>();
+		var classes = List.of(activeClass("class-a", "school-a"), activeClass("class-b", "campus-a"));
+		when(administrativeClasses.findByCampusIdInAndStatusOrderByClassCodeAsc(scope, "ACTIVE")).thenReturn(classes);
+		for (var administrativeClass : classes) {
+			when(administrativeClasses.findById(administrativeClass.getId())).thenReturn(Optional.of(administrativeClass));
+		}
+		when(offerings.findBySemesterCodeAndOfferingCode(eq("2026-FALL"), anyString())).thenReturn(Optional.empty());
+		when(offerings.save(any(CourseOffering.class))).thenAnswer(invocation -> {
+			CourseOffering saved = invocation.getArgument(0);
+			saved.setId(saved.getOfferingCode());
+			coursesById.put(saved.getId(), saved);
+			return saved;
+		});
+		when(offerings.findById(anyString())).thenAnswer(invocation ->
+				Optional.ofNullable(coursesById.get(invocation.getArgument(0))));
+		when(entries.save(any(ScheduleEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+		var course = new CourseCatalog();
+		course.setId("labor");
+		course.setCourseCode("LABOR");
+		course.setCourseName("劳动课");
+		var command = new FixedClassPeriodCommand("2026-FALL", course.getId(),
+				List.of("other-school-class"), 1, 6, 1, 20, true);
+
+		var scheduled = service.createFixedClassPeriods(command, course, scope);
+
+		assertThat(scheduled).extracting(item -> item.teachingClassName())
+				.containsExactly("class-a-劳动课", "class-b-劳动课");
+		assertThat(scheduled).allMatch(item -> item.locked() && item.classroomId() == null);
+		verify(administrativeClasses, never()).findById("other-school-class");
+	}
+
+	private AdministrativeClass activeClass(String id, String campusId) {
+		var administrativeClass = new AdministrativeClass();
+		administrativeClass.setId(id);
+		administrativeClass.setClassName(id);
+		administrativeClass.setCampusId(campusId);
+		administrativeClass.setStatus("ACTIVE");
+		return administrativeClass;
 	}
 
 	@Test

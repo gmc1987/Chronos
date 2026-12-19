@@ -44,6 +44,14 @@ public class SchedulePolicyService {
 		return saved;
 	}
 
+	@Transactional
+	public SchedulePolicy saveActivitySlots(String semester, java.util.List<SchedulePolicy.ActivitySlot> slots, String actor) {
+		SchedulePolicy policy = policies.findBySemesterCode(semester).orElseGet(() -> defaults(semester));
+		policy.setActivitySlots(java.util.List.copyOf(slots));
+		audit.log(actor, "EDUCATION_SCHEDULE_ACTIVITY_RULE_SAVE", "semester=" + semester);
+		return policies.save(policy);
+	}
+
 	private SchedulePolicy defaults(String semesterCode) {
 		SchedulePolicy policy = new SchedulePolicy();
 		policy.setSemesterCode(semesterCode);
@@ -51,6 +59,7 @@ public class SchedulePolicyService {
 	}
 
 	private void copy(SchedulePolicy source, SchedulePolicy target) {
+		target.setReportDailyGaps(source.isReportDailyGaps());
 		target.setTeachingDaysPerWeek(source.getTeachingDaysPerWeek());
 		target.setPeriodsPerDay(source.getPeriodsPerDay());
 		target.setDefaultMaxWeeklyLessons(source.getDefaultMaxWeeklyLessons());

@@ -190,8 +190,19 @@ public class AcademicDataService {
 	}
 
 	public List<EducationGrade> visibleGrades(Set<String> organizations) {
-		return grades().stream().filter(grade -> organizations == null || grade.getOrganizationId() == null
-				|| organizations.contains(grade.getOrganizationId())).toList();
+		if (organizations == null) {
+			return grades();
+		}
+		return organizations.isEmpty() ? List.of()
+				: grades.findByOrganizationIdInOrderByEnrollmentYearDescSortOrderAsc(organizations);
+	}
+
+	public Page<EducationGrade> gradesInOrganization(String organizationId, String keyword, Integer page, Integer size) {
+		String text = keyword == null ? "" : keyword.strip().toLowerCase(java.util.Locale.ROOT);
+		String pattern = "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+		var request = page == null && size == null ? Pageable.unpaged()
+				: pageable(page == null ? 0 : page, size == null ? 10 : size);
+		return grades.searchByOrganization(organizationId, pattern, request);
 	}
 
 	public EducationGrade gradeById(String id) {
@@ -207,7 +218,19 @@ public class AcademicDataService {
 		if (command.getEnrollmentYear() == null || command.getEnrollmentYear() < 2000) {
 			throw new IllegalArgumentException("入学年份不正确");
 		}
-		if (id != null) command.setOrganizationId(gradeById(id).getOrganizationId());
+		String code = required(command.getGradeCode(), "年级编码").strip();
+		if (code.length() > 64) {
+			throw new IllegalArgumentException("年级编码不能超过 64 个字符");
+		}
+		String owner = id == null ? required(command.getOrganizationId(), "机构").strip()
+				: gradeById(id).getOrganizationId();
+		command.setOrganizationId(owner);
+		command.setGradeCode(code);
+		boolean duplicate = id == null ? grades.existsByOrganizationIdAndGradeCode(owner, code)
+				: grades.existsByOrganizationIdAndGradeCodeAndIdNot(owner, code, id);
+		if (duplicate) {
+			throw new IllegalArgumentException("该机构内年级编码已存在：" + code);
+		}
 		return grades.save(entity(id, command, grades));
 	}
 

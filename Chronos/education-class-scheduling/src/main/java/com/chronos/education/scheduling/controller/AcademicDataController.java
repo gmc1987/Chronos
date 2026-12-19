@@ -140,11 +140,9 @@ public class AcademicDataController {
 			@RequestParam(required = false) Integer page,
 			@RequestParam(required = false) Integer size,
 			Authentication authentication) {
-		var visible = service.visibleGrades(directoryScopes.resolveQueryOrganizations(authentication, organizationId)).stream()
-				.filter(item -> matches(keyword, item.getGradeCode(), item.getGradeName(), item.getEnrollmentYear(), item.getEducationStage()))
-				.toList();
-		return page == null && size == null ? ok(visible) : ok(PageView.from(visible,
-				page == null ? 0 : page, size == null ? 10 : size));
+		String owner = directoryScopes.resolveOrganization(authentication, organizationId);
+		var grades = service.gradesInOrganization(owner, keyword, page, size);
+		return page == null && size == null ? ok(grades.getContent()) : ok(PageView.from(grades));
 	}
 
 	@GetMapping("/admin/education/grades/options")
@@ -185,7 +183,7 @@ public class AcademicDataController {
 		if (owner != null) {
 			directoryScopes.requireOrganization(authentication, owner);
 		} else if (directoryScopes.visibleOrganizationIds(authentication) != null) {
-			throw new org.springframework.security.access.AccessDeniedException("共享年级只能由平台管理员维护");
+			throw new org.springframework.security.access.AccessDeniedException("未归属的历史年级只能由平台管理员维护");
 		}
 	}
 

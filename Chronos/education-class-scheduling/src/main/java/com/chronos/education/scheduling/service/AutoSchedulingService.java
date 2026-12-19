@@ -76,6 +76,7 @@ public class AutoSchedulingService {
 	private final IAuditLogService audit;
 	private final EntityManager entityManager;
 	private final SchedulePlanVersionService versionService;
+	private final ClassSchedulingService classScheduling;
 	private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
 
 	public AutoSchedulingService(
@@ -93,7 +94,7 @@ public class AutoSchedulingService {
 			IAdminUserRepository users,
 			IAuditLogService audit,
 			EntityManager entityManager,
-			SchedulePlanVersionService versionService) {
+			SchedulePlanVersionService versionService, ClassSchedulingService classScheduling) {
 		this.candidates = candidates;
 		this.entries = entries;
 		this.offerings = offerings;
@@ -109,6 +110,7 @@ public class AutoSchedulingService {
 		this.audit = audit;
 		this.entityManager = entityManager;
 		this.versionService = versionService;
+		this.classScheduling = classScheduling;
 	}
 
 	@Transactional
@@ -146,13 +148,16 @@ public class AutoSchedulingService {
 			throw new IllegalArgumentException("动态排课规则不能为空");
 		}
 		String semesterCode = required(command == null ? null : command.semesterCode(), "学期编码");
-		SchedulePolicy policy = policyService.resolve(semesterCode);
 		var term = terms.findByTermCode(semesterCode)
 				.orElseThrow(() -> new IllegalArgumentException("学期不存在"));
+		versionService.lockScheduleResources(semesterCode);
+		SchedulePolicy policy = policyService.resolve(semesterCode);
 		Set<String> campuses = versionService.termCampuses(term);
 		GenerationRequest request = validate(command, policy, term.getWeekCount());
 		List<ScheduleEntry> baseline = versionService.entriesInCampuses(current(request.semesterCode()), campuses);
 		String baselineHash = hash(baseline);
+		var candidateBaseline = policy.getActivitySlots().isEmpty() ? baseline
+				: classScheduling.candidateActivityBaseline(term, campuses, policy, baseline);
 		List<CourseOffering> allOfferings = offerings.findBySemesterCodeOrderByOfferingCode(request.semesterCode());
 		List<CourseOffering> semesterOfferings = allOfferings.stream()
 				.filter(offering -> "ACTIVE".equals(offering.getStatus()))
@@ -205,8 +210,8 @@ public class AutoSchedulingService {
 			throw new IllegalArgumentException("动态教师软偏好不在当前排课范围");
 		}
 		if (runConstraints.slotExclusions().stream().anyMatch(rule ->
-				!("OFFERING".equals(rule.targetType())
-						? targetIds.contains(rule.targetId()) : teacherIds.contains(rule.targetId()))
+				semesterOfferings.stream().filter(offering -> targetIds.contains(offering.getId()))
+						.noneMatch(offering -> ScheduleRunConstraints.matchesSlotTarget(rule.targetType(), rule.targetId(), offering))
 						|| rule.dayOfWeek() > request.weekdays()
 						|| rule.periodNo() > request.periodsPerDay())
 				|| runConstraints.slotExclusions().stream().distinct().count()
@@ -220,7 +225,7 @@ public class AutoSchedulingService {
 			checkCancelled(cancelled);
 			GeneratedPlan generated = buildCandidate(
 					request,
-					baseline,
+					candidateBaseline,
 					semesterOfferings,
 					targetIds,
 					policy,
@@ -237,6 +242,7 @@ public class AutoSchedulingService {
 					"periodsPerDay", request.periodsPerDay(),
 					"startWeek", request.startWeek(),
 					"endWeek", request.endWeek(),
+					"activitySlots", write(policy.getActivitySlots()),
 					"teachingTeams", teachingTeams(generated.entries(), offeringById))));
 			candidate.setBaselineHash(baselineHash);
 			candidate.setSnapshotJson(write(generated.entries()));
@@ -382,6 +388,14 @@ public class AutoSchedulingService {
 		}
 		List<ScheduleEntry> snapshot = readEntries(candidate.getSnapshotJson());
 		versionService.assertOrganizationEntries(snapshot, campuses);
+		var policy = policyService.resolve(candidate.getSemesterCode());
+		var scope = candidate.getScopeJson() == null || candidate.getScopeJson().isBlank()
+				? Map.of() : read(candidate.getScopeJson(), Map.class);
+		if (scope != null && scope.containsKey("activitySlots")
+				&& !write(policy.getActivitySlots()).equals(scope.get("activitySlots"))) {
+			throw new IllegalStateException("全校固定活动规则已变化，请重新生成候选方案");
+		}
+		versionService.assertActivityCoverage(term, campuses, policy, snapshot);
 		// 应用前重查已发布考试，避免已审核候选写入无法发布的草稿。
 		versionService.assertExamAvailability(snapshot);
 		Map<String, CourseOffering> currentOfferings = offerings
@@ -600,6 +614,13 @@ public class AutoSchedulingService {
 						|| Boolean.TRUE.equals(entry.getLocked()) || temporaryLocks.contains(entry.getId()))
 				.map(this::copy)
 				.collect(Collectors.toCollection(ArrayList::new));
+		for (var entry : result) {
+			var offering = offeringById.get(entry.getOfferingId());
+			if (offering != null && !"CANCELLED".equals(entry.getStatus())
+					&& !policy.permits(offering, entry.getDayOfWeek(), entry.getPeriodNo(), entry.getDurationPeriods())) {
+				throw new IllegalStateException("保留课表中存在固定活动时段冲突：" + offering.getTeachingClassName());
+			}
+		}
 		Map<String, Deque<String>> reusableIds = baseline.stream()
 				.filter(entry -> targetIds.contains(entry.getOfferingId()))
 				.filter(entry -> !Boolean.TRUE.equals(entry.getLocked())
@@ -787,8 +808,7 @@ public class AutoSchedulingService {
 								.filter(entry -> entry.getDayOfWeek() == rule.dayOfWeek()
 										&& entry.getPeriodNo() <= rule.periodNo()
 										&& entry.getPeriodNo() + entry.getDurationPeriods() > rule.periodNo())
-								.filter(entry -> matchesSlotRule(rule, offeringById.get(entry.getOfferingId()),
-										entry.getOfferingId())).count()))
+								.filter(entry -> matchesSlotRule(rule, offeringById.get(entry.getOfferingId()))).count()))
 				.toList();
 		if (slotRuleChecks.stream().anyMatch(check -> check.violations() != 0)) {
 			throw new IllegalStateException("现有课表保留项与本轮组合禁排规则冲突");
@@ -819,11 +839,8 @@ public class AutoSchedulingService {
 						slotRuleChecks));
 	}
 
-	private boolean matchesSlotRule(ScheduleRunConstraints.SlotExclusion rule,
-			CourseOffering offering, String offeringId) {
-		return "OFFERING".equals(rule.targetType())
-				? rule.targetId().equals(offeringId)
-				: offering != null && offering.includesTeacher(rule.targetId());
+	private boolean matchesSlotRule(ScheduleRunConstraints.SlotExclusion rule, CourseOffering offering) {
+		return offering != null && ScheduleRunConstraints.matchesSlotTarget(rule.targetType(), rule.targetId(), offering);
 	}
 
 	private void checkCancelled(BooleanSupplier cancelled) {
@@ -855,13 +872,14 @@ public class AutoSchedulingService {
 				.collect(Collectors.toSet());
 		List<String> teachingTeacherIds = offering.teachingTeacherIds();
 		for (Slot slot : slots) {
+			if (!policy.permits(offering, slot.day(), slot.period(), duration)) {
+				continue;
+			}
 			if (slotExclusions.stream().anyMatch(rule ->
 					rule.dayOfWeek() == slot.day()
 							&& rule.periodNo() >= slot.period()
 							&& rule.periodNo() < slot.period() + duration
-							&& ("OFFERING".equals(rule.targetType())
-									? rule.targetId().equals(offering.getId())
-									: offering.includesTeacher(rule.targetId())))) {
+							&& ScheduleRunConstraints.matchesSlotTarget(rule.targetType(), rule.targetId(), offering))) {
 				continue;
 			}
 			if (teachingTeacherIds.stream().anyMatch(id -> {

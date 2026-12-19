@@ -104,7 +104,10 @@ public class AcademicCatalogImportService {
 			Authentication authentication, boolean canUpdateAssignment) throws IOException {
 		if (file.isEmpty()) throw new IllegalArgumentException("请选择 Excel 文件");
 		// 同一目录或机构的并行导入在读取已有编码之前排队。
-		if (!dryRun) locks.lockSemester("catalog-import:" + kind + ":" + (kind == Kind.ASSIGNMENTS ? organizationId : "global-codes"));
+		if (!dryRun) {
+			boolean scopedCodes = kind == Kind.ASSIGNMENTS || kind == Kind.GRADES;
+			locks.lockSemester("catalog-import:" + kind + ":" + (scopedCodes ? organizationId : "global-codes"));
+		}
 		var parse = parser(kind, organizationId, authentication, canUpdateAssignment);
 		var entries = new ArrayList<Entry>();
 		var errors = new ArrayList<String>();
@@ -249,7 +252,7 @@ public class AcademicCatalogImportService {
 	}
 
 	private Function<List<String>, Entry> gradeParser(String organizationId, Authentication authentication) {
-		var existing = academic.grades();
+		var existing = academic.visibleGrades(Set.of(organizationId));
 		var teachers = academic.headTeacherCandidates(organizationId, scopes.resolve(authentication.getName()));
 		return row -> {
 			var item = new EducationGrade();

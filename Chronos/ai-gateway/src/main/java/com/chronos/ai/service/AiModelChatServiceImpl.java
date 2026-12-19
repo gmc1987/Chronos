@@ -155,7 +155,7 @@ public class AiModelChatServiceImpl implements AiModelChatService {
 					JsonNode rule = clause.path("rule");
 					if (!rule.isObject() || rule.size() != 5
 							|| !rule.path("subject").isTextual()
-							|| !java.util.Set.of("TEACHER", "OFFERING", "ALL_TEACHERS")
+							|| !java.util.Set.of("TEACHER", "OFFERING", "COURSE", "ALL_TEACHERS", "ALL_ORDINARY")
 									.contains(rule.path("subject").asText())
 							|| !rule.path("reference").isTextual()
 							|| rule.path("reference").asText().length() > 128

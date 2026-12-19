@@ -39,13 +39,17 @@ WITH grades(school, year, stage) AS (
     UNION ALL SELECT 'JC', year, 'HIGHER_EDUCATION' FROM generate_series(2025, 2026) year
     UNION ALL SELECT 'UG', year, 'HIGHER_EDUCATION' FROM generate_series(2023, 2026) year
 )
-INSERT INTO edu_grade (id, grade_code, grade_name, enrollment_year,
+INSERT INTO edu_grade (id, organization_id, grade_code, grade_name, enrollment_year,
     education_stage, enabled, sort_order, create_by, create_time)
-SELECT md5('scale-grade-' || school || year)::uuid::text,
-       'SCALE-' || school || '-' || year,
-       year || '级' || CASE school WHEN 'HV' THEN '高职' WHEN 'JC' THEN '大专' ELSE '本科' END,
-       year, stage, true, year, 'scale_seed', now()
-FROM grades ON CONFLICT (grade_code) DO NOTHING;
+SELECT md5('scale-grade-' || grades.school || grades.year)::uuid::text,
+       organization.id,
+       'SCALE-' || grades.school || '-' || grades.year,
+       grades.year || '级' || CASE grades.school WHEN 'HV' THEN '高职' WHEN 'JC' THEN '大专' ELSE '本科' END,
+       grades.year, grades.stage, true, grades.year, 'scale_seed', now()
+FROM grades
+JOIN t_organization organization ON organization.org_code = 'SCALE-' || grades.school || '-2026'
+ON CONFLICT (id) DO UPDATE SET organization_id = EXCLUDED.organization_id
+WHERE edu_grade.organization_id IS NULL;
 
 WITH majors(no, name) AS (
     VALUES (1, '计算机应用技术'), (2, '软件技术'), (3, '电子商务'),
@@ -144,7 +148,7 @@ SELECT md5('scale-class-' || c.class_code)::uuid::text, c.class_code,
        g.id, m.id, t.id, 'ACTIVE', 'scale_seed', now()
 FROM scale_demo_classes c
 JOIN t_organization o ON o.org_code = 'SCALE-' || c.school || '-2026'
-JOIN edu_grade g ON g.grade_code = 'SCALE-' || c.school || '-' || c.year
+JOIN edu_grade g ON g.organization_id = o.id AND g.grade_code = 'SCALE-' || c.school || '-' || c.year
 JOIN edu_major m ON m.major_code = 'SCALE-M' || lpad(c.major_no::text, 2, '0')
 JOIN edu_teacher_profile t ON t.teacher_no = 'SCALE-' || c.school || '-T' ||
     lpad((CASE WHEN c.school = 'HV' THEN ((c.ordinal - 1) % 68) + 1
@@ -209,7 +213,7 @@ SELECT md5('scale-student-' || s.student_no)::uuid::text, s.student_no,
        s.year, g.id, m.id, 'scale_seed', now()
 FROM students s
 JOIN edu_administrative_class c ON c.class_code = s.class_code
-JOIN edu_grade g ON g.grade_code = 'SCALE-' || s.school || '-' || s.year
+JOIN edu_grade g ON g.organization_id = c.campus_id AND g.grade_code = 'SCALE-' || s.school || '-' || s.year
 JOIN edu_major m ON m.major_code = 'SCALE-M' || lpad(s.major_no::text, 2, '0')
 ON CONFLICT (student_no) DO NOTHING;
 

@@ -38,13 +38,22 @@ public record ScheduleRunConstraints(List<TeacherSlot> teacherSlots,
 
 	public record SlotExclusion(String targetType, String targetId, int dayOfWeek, int periodNo) {
 		public SlotExclusion {
-			if (!List.of("TEACHER", "OFFERING").contains(targetType)
+			if (!List.of("TEACHER", "OFFERING", "COURSE", "ALL_ORDINARY").contains(targetType)
 					|| targetId == null || targetId.isBlank()
 					|| dayOfWeek < 1 || dayOfWeek > 7
 					|| periodNo < 1 || periodNo > 20) {
 				throw new IllegalArgumentException("AI 组合禁排规则无效");
 			}
 		}
+	}
+
+	public static boolean matchesSlotTarget(String targetType, String targetId, CourseOffering offering) {
+		return switch (targetType) {
+			case "OFFERING" -> targetId.equals(offering.getId());
+			case "COURSE" -> targetId.equals(offering.getCourseCode());
+			case "ALL_ORDINARY" -> !offering.isTeacherOptional();
+			default -> offering.includesTeacher(targetId);
+		};
 	}
 
 	public record WeekRule(String offeringId, String weekPattern, int startWeek, int endWeek) {

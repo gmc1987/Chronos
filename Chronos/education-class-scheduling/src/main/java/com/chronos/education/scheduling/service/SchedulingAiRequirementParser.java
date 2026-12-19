@@ -460,7 +460,33 @@ public class SchedulingAiRequirementParser {
 		String reference = "TEACHER".equals(rule.subject())
 				? normalizedTeacherReference(rule.reference(), scope)
 				: rule.reference().strip();
-		if ("ALL_TEACHERS".equals(rule.subject())) {
+		if ("ALL_ORDINARY".equals(rule.subject())) {
+			if (!reference.isEmpty() || !containsAny(source, "普通课", "常规课")) {
+				unsupported.add("普通课程规则未在原文中明确指定：" + source);
+				unresolved.add(source);
+				return;
+			}
+			for (int day : rule.days()) {
+				for (int period : rule.periods()) {
+					resolved.add(new SchedulingAiSlotRule("ALL_ORDINARY", "*", "全部普通课程", day, period, source));
+				}
+			}
+		} else if ("COURSE".equals(rule.subject())) {
+			var matchingCourses = targetOfferings(scope, request.semesterCode(), request.mode(), selected)
+					.stream().filter(item -> reference.equals(item.getCourseName()) || reference.equals(item.getCourseCode()))
+					.collect(java.util.stream.Collectors.toMap(CourseOffering::getCourseCode, item -> item, (first, other) -> first));
+			if (reference.isBlank() || !source.contains(reference) || matchingCourses.size() != 1) {
+				clarifications.add("请指定唯一的课程名称或课程编码：" + source);
+				unresolved.add(source);
+				return;
+			}
+			var course = matchingCourses.values().iterator().next();
+			for (int day : rule.days()) {
+				for (int period : rule.periods()) {
+					resolved.add(new SchedulingAiSlotRule("COURSE", course.getCourseCode(), course.getCourseName(), day, period, source));
+				}
+			}
+		} else if ("ALL_TEACHERS".equals(rule.subject())) {
 			if (!reference.isEmpty() || !containsAny(source, "所有老师", "所有教师", "全体老师", "全体教师")) {
 				unsupported.add("全体教师规则未在原文中明确指定：" + source);
 				unresolved.add(source);

@@ -17,8 +17,8 @@ public class SchedulingAiModelClassifier {
 			仅输出 JSON 对象：{"clauses":[{"text":"原文子句","classification":"TEACHER_SLOT"}]}，不输出 Markdown。
 			clauses 必须逐条原样复制按中文/英文分号、句号、逗号或换行分隔的非空子句。
 			classification 只能是 TEACHER_SLOT、OFFERING_BLOCK、WEEK_RULE、LOCK_ENTRY、TEACHER_PRIORITY、GENERATION、SLOT_RULE 或 UNSUPPORTED。
-			SLOT_RULE 仅限明确说出教师/课程或“所有老师”、星期和节次的禁排规则（可以有多个星期/节次），此时额外输出
-			"rule":{"subject":"TEACHER|OFFERING|ALL_TEACHERS","reference":"用户原文中出现的姓名/课程名或空字符串","action":"FORBID","days":[1],"periods":[1]}。
+			SLOT_RULE 用于明确给出星期及节次的禁排。点名一门课程且适用于它的所有教学班时用 COURSE，明确教学班或教学任务时用 OFFERING；“普通课程”使用 ALL_ORDINARY；“所有老师”使用 ALL_TEACHERS。全体范围的 reference 为空。此时额外输出
+			"rule":{"subject":"TEACHER|OFFERING|COURSE|ALL_TEACHERS|ALL_ORDINARY","reference":"用户原文中出现的姓名/课程名或空字符串","action":"FORBID","days":[1],"periods":[1]}。
 			days 和 periods 必须来自原文中的星期及节次，不得推测省略的时段；不能明确对应就标记 UNSUPPORTED。
 			没有 rule 的其他分类仍只输出 text 和 classification。
 			TEACHER_SLOT 仅限明确包含教师、星期、单个节次或上下午时段、禁排或偏好的子句；
@@ -87,7 +87,7 @@ public class SchedulingAiModelClassifier {
 				if ("SLOT_RULE".equals(item.path("classification").asText())) {
 					JsonNode value = item.path("rule");
 					if (!value.isObject() || value.size() != 5
-							|| !Set.of("TEACHER", "OFFERING", "ALL_TEACHERS")
+							|| !Set.of("TEACHER", "OFFERING", "COURSE", "ALL_TEACHERS", "ALL_ORDINARY")
 									.contains(value.path("subject").asText())
 							|| !"FORBID".equals(value.path("action").asText())
 							|| !value.path("reference").isTextual()

@@ -5,6 +5,7 @@ import com.chronos.model.pojo.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -14,12 +15,13 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
-@Table(name = "edu_grade")
+@Table(name = "edu_grade", uniqueConstraints = @UniqueConstraint(
+		name = "uk_edu_grade_organization_code", columnNames = {"organization_id", "grade_code"}))
 public class EducationGrade extends BaseEntity {
 	@Column(name = "organization_id", length = 64)
 	private String organizationId;
 
-	@Column(name = "grade_code", length = 64, nullable = false, unique = true)
+	@Column(name = "grade_code", length = 64, nullable = false)
 	private String gradeCode;
 
 	@Column(name = "grade_name", length = 128, nullable = false)

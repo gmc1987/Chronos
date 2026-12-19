@@ -9,6 +9,9 @@ import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.util.List;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** 按学期保存自动排课评分规则和发布质量门禁，避免生产规则散落为代码常量。 */
 @Entity
@@ -77,6 +80,24 @@ public class SchedulePolicy extends BaseEntity {
 
 	@Column(name = "block_incomplete_offerings", nullable = false)
 	private Boolean blockIncompleteOfferings = true;
+
+	@Column(name = "report_daily_gaps", nullable = false)
+	private boolean reportDailyGaps;
+
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "activity_slots", nullable = false)
+	private List<ActivitySlot> activitySlots = List.of();
+
+	public record ActivitySlot(int dayOfWeek, int periodNo, String courseId, String courseCode) {
+	}
+
+	public boolean permits(CourseOffering offering, int day, int period, int duration) {
+		return activitySlots.stream()
+				.filter(slot -> slot.dayOfWeek() == day && slot.periodNo() >= period
+						&& slot.periodNo() < period + duration)
+				.allMatch(slot -> duration == 1 && offering.isTeacherOptional()
+						&& slot.courseCode().equals(offering.getCourseCode()));
+	}
 
 	@Version
 	@Column(name = "version_no", nullable = false)

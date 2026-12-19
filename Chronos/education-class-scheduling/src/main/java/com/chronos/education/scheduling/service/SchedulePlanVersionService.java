@@ -11,6 +11,7 @@ import com.chronos.education.scheduling.model.CourseOffering;
 import com.chronos.education.scheduling.model.AcademicTerm;
 import com.chronos.education.scheduling.model.Classroom;
 import com.chronos.education.scheduling.model.ScheduleEntry;
+import com.chronos.education.scheduling.model.SchedulePolicy;
 import com.chronos.education.scheduling.model.SchedulePlanVersion;
 import com.chronos.education.scheduling.model.SchedulePlanVersionView;
 import com.chronos.service.iService.IAuditLogService;
@@ -47,6 +48,8 @@ public class SchedulePlanVersionService {
 	private final ExamResourceReservationService examReservations;
 	private final EducationResourceTransactionLock resourceLock;
 	private final IOrganizationRepository organizations;
+	private final SchedulePolicyService schedulePolicies;
+	private final com.chronos.education.scheduling.dao.AdministrativeClassRepository administrativeClasses;
 	private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
 
 	public SchedulePlanVersionService(
@@ -63,7 +66,8 @@ public class SchedulePlanVersionService {
 			TeachingClassMemberRepository members,
 			ExamResourceReservationService examReservations,
 			EducationResourceTransactionLock resourceLock,
-			IOrganizationRepository organizations) {
+			IOrganizationRepository organizations, SchedulePolicyService schedulePolicies,
+			com.chronos.education.scheduling.dao.AdministrativeClassRepository administrativeClasses) {
 		this.entries = entries;
 		this.versions = versions;
 		this.terms = terms;
@@ -78,6 +82,8 @@ public class SchedulePlanVersionService {
 		this.examReservations = examReservations;
 		this.resourceLock = resourceLock;
 		this.organizations = organizations;
+		this.schedulePolicies = schedulePolicies;
+		this.administrativeClasses = administrativeClasses;
 	}
 
 	@Transactional(readOnly = true)
@@ -91,12 +97,14 @@ public class SchedulePlanVersionService {
 	public SchedulePlanVersion publish(String semesterCode, String actor) {
 		String semester = required(semesterCode);
 		resourceLock.lockSemester(semester);
-		Set<String> campuses = termCampuses(lockTerm(semester));
+		AcademicTerm term = lockTerm(semester);
+		Set<String> campuses = termCampuses(term);
 		List<ScheduleEntry> current = entries.findBySemesterCodeOrderByDayOfWeekAscPeriodNoAsc(semester);
 		if (current.isEmpty()) {
 			throw new IllegalStateException("当前学期没有可发布的课表");
 		}
 		assertOrganizationEntries(current, campuses);
+		assertActivityCoverage(term, campuses, schedulePolicies.resolve(semester), current);
 		assertExamAvailability(current);
 		List<String> blockers = qualityAnalysis.publishBlockers(semester, campuses);
 		if (!blockers.isEmpty()) {
@@ -121,6 +129,8 @@ public class SchedulePlanVersionService {
 		Set<String> campuses = termCampuses(lockTerm(source.getSemesterCode()));
 		List<ScheduleEntry> snapshot = read(source.getSnapshotJson());
 		assertOrganizationEntries(snapshot, campuses);
+		assertActivityCoverage(terms.findByTermCode(source.getSemesterCode()).orElseThrow(),
+				campuses, schedulePolicies.resolve(source.getSemesterCode()), snapshot);
 		assertExamAvailability(snapshot);
 		List<ScheduleEntry> current = entries.findBySemesterCodeOrderByDayOfWeekAscPeriodNoAsc(
 				source.getSemesterCode());
@@ -244,8 +254,38 @@ public class SchedulePlanVersionService {
 		resourceLock.lockSemester(semesterCode);
 	}
 
-	/** 版本回滚走原生 SQL，须在恢复前单独校验考试资源占用。 */
+	void assertActivityCoverage(AcademicTerm term, Set<String> campuses, SchedulePolicy policy, List<ScheduleEntry> snapshot) {
+		if (policy.getActivitySlots().isEmpty()) {
+			return;
+		}
+		var byId = offerings.findBySemesterCodeOrderByOfferingCode(term.getTermCode()).stream()
+				.filter(CourseOffering::isTeacherOptional)
+				.collect(Collectors.toMap(CourseOffering::getId, offering -> offering));
+		record FixedSlot(String classId, String courseCode, int day, int period) {}
+		var covered = new HashSet<FixedSlot>();
+		for (var entry : snapshot) {
+			var offering = byId.get(entry.getOfferingId());
+			if (offering != null && !"CANCELLED".equals(entry.getStatus()) && Boolean.TRUE.equals(entry.getLocked())
+					&& "ALL".equals(entry.getWeekPattern()) && Integer.valueOf(1).equals(entry.getStartWeek())
+					&& java.util.Objects.equals(term.getWeekCount(), entry.getEndWeek())
+					&& Integer.valueOf(1).equals(entry.getDurationPeriods())) {
+				covered.add(new FixedSlot(offering.getAdministrativeClassId(), offering.getCourseCode(),
+						entry.getDayOfWeek(), entry.getPeriodNo()));
+			}
+		}
+		for (var administrativeClass : administrativeClasses.findByCampusIdInAndStatusOrderByClassCodeAsc(campuses, "ACTIVE")) {
+			for (var slot : policy.getActivitySlots()) {
+				if (!covered.contains(new FixedSlot(administrativeClass.getId(), slot.courseCode(), slot.dayOfWeek(), slot.periodNo()))) {
+					throw new IllegalStateException(administrativeClass.getClassName()
+							+ "缺少整学期固定活动，请到规则配置重新同步全校固定课");
+				}
+			}
+		}
+	}
+
+	/** 应用、发布和回滚前重查固定活动与已发布考试的资源占用。 */
 	public void assertExamAvailability(List<ScheduleEntry> snapshot) {
+		Map<String, SchedulePolicy> policies = new java.util.HashMap<>();
 		for (ScheduleEntry entry : snapshot) {
 			if ("CANCELLED".equals(entry.getStatus())) {
 				continue;
@@ -253,6 +293,10 @@ public class SchedulePlanVersionService {
 			CourseOffering offering = offerings.findById(entry.getOfferingId())
 					.orElseThrow(() -> new IllegalStateException(
 							"课表版本引用的教学任务不存在"));
+			if (!policies.computeIfAbsent(entry.getSemesterCode(), schedulePolicies::resolve)
+					.permits(offering, entry.getDayOfWeek(), entry.getPeriodNo(), entry.getDurationPeriods())) {
+				throw new IllegalStateException("固定活动时段不允许安排课程：" + offering.getCourseName());
+			}
 			String campusId = entry.getClassroomId() == null ? offering.getCampusId() : classrooms.findById(entry.getClassroomId())
 					.orElseThrow(() -> new IllegalStateException("课表版本引用的教室不存在"))
 					.getCampusId();

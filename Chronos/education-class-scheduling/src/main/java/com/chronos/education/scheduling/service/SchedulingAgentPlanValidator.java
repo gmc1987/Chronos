@@ -239,6 +239,26 @@ public class SchedulingAgentPlanValidator {
 							|| item.periodNo() < 1 || item.periodNo() > options.periodsPerDay()) {
 						throw new IllegalStateException("组合时段规则超出排课范围");
 					}
+					if ("ALL_ORDINARY".equals(item.targetType())) {
+						if (!"*".equals(item.targetId()) || !"全部普通课程".equals(item.targetName())
+								|| !(item.sourceText().contains("普通课") || item.sourceText().contains("常规课"))) {
+							throw new IllegalStateException("普通课程禁排规则来源无效");
+						}
+						return new ScheduleRunConstraints.SlotExclusion(
+								"ALL_ORDINARY", "*", item.dayOfWeek(), item.periodNo());
+					}
+					if ("COURSE".equals(item.targetType())) {
+						var matches = sourceOfferings.values().stream()
+								.filter(offering -> item.targetId().equals(offering.getCourseCode()))
+								.filter(offering -> java.util.Objects.equals(item.targetName(), offering.getCourseName()))
+								.filter(offering -> item.sourceText().contains(offering.getCourseName())
+										|| item.sourceText().contains(offering.getCourseCode())).toList();
+						if (matches.isEmpty()) {
+							throw new IllegalStateException("课程禁排规则与当前授权课程数据不一致");
+						}
+						return new ScheduleRunConstraints.SlotExclusion(
+								"COURSE", item.targetId(), item.dayOfWeek(), item.periodNo());
+					}
 					if ("OFFERING".equals(item.targetType())) {
 						CourseOffering offering = requireSourceOffering(
 								sourceOfferings, item.targetId(), item.sourceText());

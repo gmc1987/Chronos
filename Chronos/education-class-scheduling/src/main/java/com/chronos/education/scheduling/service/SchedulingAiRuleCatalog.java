@@ -57,8 +57,11 @@ public final class SchedulingAiRuleCatalog {
 				"ENTRY", rule.entryId(), null));
 		plan.softPriorities().forEach(rule -> add(claims, "SOFT_PRIORITY", rule.sourceText(),
 				"TEACHER", rule.teacherId(), null));
-		plan.slotRules().forEach(rule -> add(claims, "SLOT_EXCLUSION", rule.sourceText(),
-				rule.targetType(), rule.targetId(), null));
+		record SlotClaim(String source, String targetType, String targetId) {}
+		plan.slotRules().stream()
+				.map(rule -> new SlotClaim(rule.sourceText(), rule.targetType(), rule.targetId()))
+				.distinct()
+				.forEach(rule -> add(claims, "SLOT_EXCLUSION", rule.source(), rule.targetType(), rule.targetId(), null));
 		plan.dateRules().forEach(rule -> add(claims, rule.type(), rule.sourceText(),
 				"SEMESTER", plan.semesterCode(), null));
 		return List.copyOf(claims);

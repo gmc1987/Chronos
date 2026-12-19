@@ -51,6 +51,8 @@ public class ScheduleQualityAnalysisService {
 	private final BellScheduleRepository bellSchedules;
 	private final BellPeriodRepository bellPeriods;
 	private final ClassroomUnavailableSlotRepository unavailableSlots;
+	private final com.chronos.education.scheduling.dao.AdministrativeClassRepository administrativeClasses;
+	private final AcademicCalendarService academicCalendar;
 
 	public ScheduleQualityAnalysisService(
 			ScheduleEntryRepository entries,
@@ -63,7 +65,9 @@ public class ScheduleQualityAnalysisService {
 			AcademicCalendarDayRepository calendarDays,
 			BellScheduleRepository bellSchedules,
 			BellPeriodRepository bellPeriods,
-			ClassroomUnavailableSlotRepository unavailableSlots) {
+			ClassroomUnavailableSlotRepository unavailableSlots,
+			com.chronos.education.scheduling.dao.AdministrativeClassRepository administrativeClasses,
+			AcademicCalendarService academicCalendar) {
 		this.entries = entries;
 		this.offerings = offerings;
 		this.classrooms = classrooms;
@@ -75,6 +79,8 @@ public class ScheduleQualityAnalysisService {
 		this.bellSchedules = bellSchedules;
 		this.bellPeriods = bellPeriods;
 		this.unavailableSlots = unavailableSlots;
+		this.administrativeClasses = administrativeClasses;
+		this.academicCalendar = academicCalendar;
 	}
 
 	@Transactional(readOnly = true)
@@ -120,6 +126,9 @@ public class ScheduleQualityAnalysisService {
 		risks.addAll(hardConflictRisks(schedule, offeringById));
 		risks.addAll(weekPatternRisks(schedule, offeringById));
 		risks.addAll(incompleteOfferingRisks(schedule, offeringById));
+		if (policy.isReportDailyGaps() && campuses != null) {
+			risks.addAll(dailyClassGapRisks(semesterCode, campuses, policy, schedule, offeringById));
+		}
 		teacherLoads.stream()
 				.filter(item -> Boolean.TRUE.equals(item.get("overloaded")))
 				.forEach(item -> risks.add(risk(
@@ -144,6 +153,56 @@ public class ScheduleQualityAnalysisService {
 		result.put("distributionRisks", distributionRisks);
 		result.put("risks", risks);
 		return result;
+	}
+
+	private List<Map<String, Object>> dailyClassGapRisks(String semesterCode, Set<String> campuses, SchedulePolicy policy,
+			List<ScheduleEntry> schedule, Map<String, CourseOffering> offeringById) {
+		var term = terms.findByTermCode(semesterCode).orElseThrow(() -> new IllegalArgumentException("学期不存在"));
+		int weekCount = term.getWeekCount();
+		var entriesByClass = new java.util.HashMap<String, List<ScheduleEntry>>();
+		var sourcesByOffering = new java.util.HashMap<String, Set<String>>();
+		for (var entry : schedule) {
+			var offering = offeringById.get(entry.getOfferingId());
+			if (offering == null) {
+				continue;
+			}
+			var sources = sourcesByOffering.computeIfAbsent(offering.getId(), ignored -> {
+				var classIds = new java.util.HashSet<String>();
+				if (offering.getAdministrativeClassId() != null) {
+					classIds.add(offering.getAdministrativeClassId());
+				}
+				if ("COMBINED".equals(offering.getOfferingMode())) {
+					classIds.addAll(offerings.findCombinedSourceClassIds(offering.getId()));
+				}
+				return classIds;
+			});
+			sources.forEach(classId -> entriesByClass.computeIfAbsent(classId, ignored -> new ArrayList<>()).add(entry));
+		}
+		var periodOptions = new java.util.HashMap<String, Set<Integer>>();
+		List<Map<String, Object>> risks = new ArrayList<>();
+		for (var group : administrativeClasses.findByCampusIdInAndStatusOrderByClassCodeAsc(campuses, "ACTIVE")) {
+			var periods = periodOptions.computeIfAbsent(group.getCampusId(), campus ->
+					academicCalendar.schedulablePeriodNumbers(semesterCode, campus, policy.getPeriodsPerDay()));
+			for (int day = 1; day <= policy.getTeachingDaysPerWeek(); day++) {
+				int weekday = day;
+				var dailyEntries = entriesByClass.getOrDefault(group.getId(), List.of()).stream()
+						.filter(entry -> entry.getDayOfWeek() == weekday).toList();
+				var weeksByMissingCount = new java.util.TreeMap<Integer, List<Integer>>();
+				for (int week = 1; week <= weekCount; week++) {
+					int teachingWeek = week;
+					long missing = periods.stream().filter(period -> dailyEntries.stream().noneMatch(entry ->
+							teachingWeek >= entry.getStartWeek() && teachingWeek <= entry.getEndWeek()
+									&& matchesPattern(entry.getWeekPattern(), teachingWeek)
+									&& entry.getPeriodNo() <= period && entry.getPeriodNo() + duration(entry) > period)).count();
+					if (missing > 0) {
+						weeksByMissingCount.computeIfAbsent((int) missing, ignored -> new ArrayList<>()).add(week);
+					}
+				}
+				weeksByMissingCount.forEach((missing, weeks) -> risks.add(risk("CLASS_DAILY_GAPS", "MEDIUM",
+						group.getClassName() + "周" + weekday + "缺 " + missing + " 节，教学周 " + weeks)));
+			}
+		}
+		return risks;
 	}
 
 	@Transactional(readOnly = true)

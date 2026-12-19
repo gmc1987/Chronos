@@ -234,7 +234,7 @@ public class ScheduleOccurrenceService {
 				.findByAcademicTermIdOrderByCalendarDate(term.getId());
 		Set<LocalDate> coveredDates = days.stream()
 				.filter(day -> Boolean.TRUE.equals(day.getTeachingDay()))
-				.map(AcademicCalendarDay::getScheduleDate)
+				.map(day -> day.getScheduleDate())
 				.filter(date -> date != null)
 				.collect(Collectors.toSet());
 		List<ScheduleDateException> active =
@@ -609,6 +609,9 @@ public class ScheduleOccurrenceService {
 				? source.getPeriodNo()
 				: command.getTargetPeriodNo();
 		int duration = Math.max(source.getDurationPeriods() == null ? 1 : source.getDurationPeriods(), 1);
+		int scheduleDay = calendarDays.findByAcademicTermIdAndCalendarDate(term.getId(), date)
+				.map(day -> day.getScheduleDate()).map(value -> value.getDayOfWeek().getValue()).orElse(date.getDayOfWeek().getValue());
+		scheduling.assertActivitySlot(source.getSemesterCode(), sourceOffering, scheduleDay, period, duration);
 		String classroomId = command.getTargetClassroomId() == null
 				? source.getClassroomId()
 				: command.getTargetClassroomId();

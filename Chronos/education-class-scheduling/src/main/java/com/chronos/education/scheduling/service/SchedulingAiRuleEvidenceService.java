@@ -153,18 +153,19 @@ public class SchedulingAiRuleEvidenceService {
 				violations = observed == 0 ? 1 : 0;
 			}
 			case "SLOT_EXCLUSION" -> {
-				var rule = plan.slotRules().stream().filter(item ->
+				var slots = plan.slotRules().stream().filter(item ->
 						item.targetType().equals(claim.targetType())
 								&& item.targetId().equals(claim.targetId())
-								&& item.sourceText().equals(claim.sourceText())).findFirst().orElseThrow();
+								&& item.sourceText().equals(claim.sourceText())).toList();
 				for (ScheduleEntry entry : entries) {
 					CourseOffering offering = byOffering.get(entry.getOfferingId());
-					if (offering == null || entry.getDayOfWeek() != rule.dayOfWeek()
-							|| !covers(entry, rule.periodNo())) continue;
-					if ("OFFERING".equals(rule.targetType())
-							&& rule.targetId().equals(entry.getOfferingId())
-							|| !"OFFERING".equals(rule.targetType())
-							&& offering.includesTeacher(rule.targetId())) observed++;
+					if (offering != null
+							&& com.chronos.education.scheduling.model.ScheduleRunConstraints.matchesSlotTarget(
+									claim.targetType(), claim.targetId(), offering)
+							&& slots.stream().anyMatch(slot -> entry.getDayOfWeek() == slot.dayOfWeek()
+									&& covers(entry, slot.periodNo()))) {
+						observed++;
+					}
 				}
 				violations = observed;
 			}

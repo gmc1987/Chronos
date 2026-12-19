@@ -41,7 +41,9 @@ class ScheduleQualityAnalysisServiceTest {
 		var unavailable = mock(ClassroomUnavailableSlotRepository.class);
 		var service = new ScheduleQualityAnalysisService(entries, offerings, classrooms,
 				teachers, policies, members, terms, calendarDays, bellSchedules,
-				bellPeriods, unavailable);
+				bellPeriods, unavailable,
+				mock(com.chronos.education.scheduling.dao.AdministrativeClassRepository.class),
+				mock(AcademicCalendarService.class));
 
 		var offering = new CourseOffering();
 		offering.setId("offering-1");

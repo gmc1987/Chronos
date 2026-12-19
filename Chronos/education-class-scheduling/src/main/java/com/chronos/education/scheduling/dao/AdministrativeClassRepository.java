@@ -15,6 +15,7 @@ public interface AdministrativeClassRepository extends JpaRepository<Administrat
 	Page<AdministrativeClass> findAllByOrderByGradeYearDescClassCodeAsc(Pageable pageable);
 	List<AdministrativeClass> findByHeadTeacherId(String headTeacherId);
 	List<AdministrativeClass> findByCampusIdIn(List<String> campusIds);
+	List<AdministrativeClass> findByCampusIdInAndStatusOrderByClassCodeAsc(java.util.Set<String> campusIds, String status);
 
 	List<AdministrativeClass> findByCampusIdOrderByGradeYearDescClassCodeAsc(String campusId);
 	Page<AdministrativeClass> findByCampusIdOrderByGradeYearDescClassCodeAsc(String campusId, Pageable pageable);

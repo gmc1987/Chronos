@@ -198,12 +198,45 @@ public class ClassSchedulingController {
 		return ok(schedulePolicies.save(policy, authentication.getName()));
 	}
 
+	@PutMapping("/admin/education/schedule-policy/activity-slots")
+	@PreAuthorize("@iamAuthorization.has(authentication,'education:scheduling:manage')")
+	@org.springframework.transaction.annotation.Transactional
+	public ResultData<SchedulePolicy> saveActivitySlots(@RequestBody ActivitySlotsCommand command,
+			Authentication authentication) {
+		var campuses = fixedPeriodCampuses(authentication, command.semesterCode());
+		String semester = command.semesterCode().strip();
+		service.lockFixedActivityRules(semester);
+		if (command.slots() == null || command.slots().size() > 20) {
+			throw new IllegalArgumentException("最多配置 20 个固定活动节次");
+		}
+		var periods = new java.util.HashSet<Integer>();
+		var courseIds = new java.util.HashSet<String>();
+		var slots = command.slots().stream().map(slot -> {
+			if (slot == null || slot.dayOfWeek() < 1 || slot.dayOfWeek() > 7
+					|| slot.periodNo() < 1 || slot.periodNo() > 20
+					|| !periods.add((slot.dayOfWeek() - 1) * 20 + slot.periodNo())
+					|| slot.courseId() == null || slot.courseId().isBlank() || !courseIds.add(slot.courseId())) {
+				throw new IllegalArgumentException("请选择有效且互不重复的节次和课程");
+			}
+			var course = academicData.courseById(slot.courseId());
+			if (!Boolean.TRUE.equals(course.getEnabled())
+					|| course.getOrganizationId() != null && !campuses.contains(course.getOrganizationId())) {
+				throw new IllegalArgumentException("课程未启用或不属于当前排课机构");
+			}
+			return new SchedulePolicy.ActivitySlot(slot.dayOfWeek(), slot.periodNo(), course.getId(), course.getCourseCode());
+		}).toList();
+		return ok(schedulePolicies.saveActivitySlots(semester, slots, authentication.getName()));
+	}
+
+	public record ActivitySlotsCommand(String semesterCode, List<SchedulePolicy.ActivitySlot> slots) {
+	}
+
 	@GetMapping("/admin/education/schedules/quality-analysis")
 	@PreAuthorize("@iamAuthorization.any(authentication,'education:scheduling:view','education:scheduling:manage')")
 	public ResultData<Map<String, Object>> scheduleQuality(
 			@RequestParam String semesterCode,
 			Authentication authentication) {
-		var campuses = requireCandidateTermAccess(authentication, semesterCode);
+		var campuses = fixedPeriodCampuses(authentication, semesterCode);
 		return ok(qualityAnalysis.analyze(semesterCode, campuses));
 	}
 
@@ -553,8 +586,9 @@ public class ClassSchedulingController {
 	@PreAuthorize("@iamAuthorization.has(authentication,'education:scheduling:manage')")
 	public ResultData<List<ScheduleEntryView>> createFixedClassPeriods(
 			@RequestBody com.chronos.education.scheduling.model.FixedClassPeriodCommand command, Authentication authentication) {
-		if (command.classIds() == null || command.classIds().isEmpty() || command.classIds().size() > 200
-				|| command.classIds().stream().anyMatch(id -> id == null || id.isBlank())) {
+		if (!command.allClasses() && (command.classIds() == null || command.classIds().isEmpty()
+				|| command.classIds().size() > 200
+				|| command.classIds().stream().anyMatch(id -> id == null || id.isBlank()))) {
 			throw new IllegalArgumentException("请选择 1 至 200 个行政班");
 		}
 		var campuses = fixedPeriodCampuses(authentication, command.semesterCode());
@@ -568,7 +602,9 @@ public class ClassSchedulingController {
 				|| course.getOrganizationId() != null && !campuses.contains(course.getOrganizationId())) {
 			throw new IllegalArgumentException("课程未启用或不属于当前排课机构");
 		}
-		command.classIds().forEach(id -> dataScopes.assertClassAccess(scope, id));
+		if (!command.allClasses()) {
+			command.classIds().forEach(id -> dataScopes.assertClassAccess(scope, id));
+		}
 		return ok(service.createFixedClassPeriods(command, course, campuses));
 	}
 

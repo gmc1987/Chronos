@@ -214,7 +214,11 @@ public class SchedulingAgentCapabilities {
 					: validator.parameters(validator.fromDraftRun(run), context.actorUsername());
 			return ToolResult.success(new Validation(parameters.command().candidateCount(),
 					parameters.constraints().teacherSlots().size()
-							+ parameters.constraints().offeringDurations().size()),
+							+ parameters.constraints().offeringDurations().size()
+							+ parameters.constraints().weekRules().size()
+							+ parameters.constraints().lockedEntries().size()
+							+ parameters.constraints().softPriorities().size()
+							+ parameters.constraints().slotExclusions().size()),
 					run.getSemesterCode(), "已验证确认计划和动态规则");
 		}
 	}
